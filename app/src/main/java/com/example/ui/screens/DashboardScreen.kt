@@ -265,6 +265,12 @@ fun DashboardScreen(
             val seenAccountIds = HashSet<String>()
             val localAccountsByUsername = localAccounts.filter { !it.earthlinkUsername.isNullOrBlank() && !it.isHistoryOnlySubscriber }
                 .associateBy { it.earthlinkUsername!!.trim().lowercase(Locale.US) }
+            val subscriberKeys = HashSet<Pair<String, String>>(subscribers.size)
+            for (s in subscribers) {
+                val u = s.userID?.trim()?.lowercase(Locale.US)
+                val p = s.originProvider
+                if (!u.isNullOrBlank() && p != null) subscriberKeys.add(Pair(p, u))
+            }
 
             // 1. Add live ISP / demo subscribers
             for (sub in subscribers) {
@@ -274,10 +280,7 @@ fun DashboardScreen(
                 val localAcc = localAccountsByUsername[normUser]
                 val preferredProv = localAcc?.operationProvider
                 if (preferredProv != null && sub.originProvider != preferredProv) {
-                    val hasPreferredInSubscribers = subscribers.any {
-                        it.userID?.trim()?.lowercase(Locale.US) == normUser && it.originProvider == preferredProv
-                    }
-                    if (hasPreferredInSubscribers) {
+                    if (subscriberKeys.contains(Pair(preferredProv, normUser))) {
                         continue
                     }
                 }
