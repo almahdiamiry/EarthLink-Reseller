@@ -249,6 +249,36 @@ class ProviderSwitchBackReadTest {
     }
 
     @Test
+    fun reenteringUserPage_whenExplicitProviderIsSamm_stillReadsAccountOwnEarthlinkProvider() = runTest {
+        // The account belongs to EARTHLINK in local database (authoritative truth)
+        db.localAccountDao().insert(
+            roomAccount().copy(operationProvider = SasProviders.EARTHLINK)
+        )
+        earthSas.byUsername["user1"] = subscriber("42", "EARTHLINK-ONLY-PLAN", planId = "3")
+        sammSas.byUsername["user1"] = subscriber("3001", "ALAMIRY-UNIQUE-TYPE", planId = "9")
+
+        viewModel.setSelectedProvider(SasProviders.ALAMIRY)
+
+        // When navigating from a route or UI that carried explicitProvider = ALAMIRY,
+        // the local account's own provider must take precedence so it doesn't revert to SAM.
+        val before = viewModel.selectedUser.value
+        viewModel.loadUserDetail(3001, "user1", explicitProvider = SasProviders.ALAMIRY).join()
+        awaitDetailRepublished(before)
+
+        val detail = viewModel.selectedUser.value
+        assertEquals(
+            "Account's authoritative provider (EARTHLINK) must override route's explicitProvider. diagnostic: el=${earthSas.callLog} samm=${sammSas.callLog}",
+            "EARTHLINK-ONLY-PLAN",
+            detail?.packageName
+        )
+        assertEquals(
+            "Origin provider must be EARTHLINK",
+            SasProviders.EARTHLINK,
+            detail?.originProvider
+        )
+    }
+
+    @Test
     fun selectedProvider_survivesViewModelRecreation() = runTest {
         viewModel.setSelectedProvider(SasProviders.ALAMIRY)
 

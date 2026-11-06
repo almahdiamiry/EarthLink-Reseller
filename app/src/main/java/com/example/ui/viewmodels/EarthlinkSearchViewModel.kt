@@ -561,8 +561,8 @@ class EarthlinkSearchViewModel(
                         return@launch
                     }
                     val accountProvider = identityOwner?.operationProvider
-                    val targetProvider = explicitProvider
-                        ?: accountProvider
+                    val targetProvider = accountProvider
+                        ?: explicitProvider
                         ?: _selectedUser.value?.originProvider
                         ?: (if (userIndex > 0) com.example.core.model.SasProviders.EARTHLINK else null)
                         ?: currentProvider

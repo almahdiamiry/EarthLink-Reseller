@@ -878,8 +878,8 @@ fun ArabicSubscriberCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            // Provider Badge: Authoritative identity belongs to the rendered subscriber
-                            val effectiveProvider = user.originProvider ?: matchingAccount?.operationProvider
+                            // Provider Badge: Local account operationProvider is authoritative
+                            val effectiveProvider = matchingAccount?.operationProvider ?: user.originProvider
                             if (effectiveProvider != null) {
                                 val isAlamiry = effectiveProvider == SasProviders.ALAMIRY
                                 val badgeColor = if (isAlamiry) Color(0xFF5E5CE6) else Color(0xFF0A84FF)

@@ -83,7 +83,7 @@ import kotlinx.coroutines.launch
  * row therefore stays pickable and carries an explicit "could not verify" notice instead.
  */
 internal fun isProviderRowSelectable(isConfigured: Boolean, presence: SasSubscriberPresence?): Boolean =
-    isConfigured
+    isConfigured && presence != SasSubscriberPresence.ABSENT
 
 /**
  * The trailing notice on a provider row, or null when there is nothing to report.
@@ -446,8 +446,8 @@ fun UserDetailScreenV2(
         }
     }
 
-    LaunchedEffect(userIndex, userId, provider) {
-        viewModel.loadUserDetail(userIndex, userId, explicitProvider = provider)
+    LaunchedEffect(userIndex, userId, provider, matchingAccount?.operationProvider) {
+        viewModel.loadUserDetail(userIndex, userId, explicitProvider = matchingAccount?.operationProvider ?: provider)
     }
 
     if (showRefillDialog) {

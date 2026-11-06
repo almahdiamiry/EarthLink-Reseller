@@ -263,17 +263,37 @@ fun DashboardScreen(
             val mergedList = ArrayList<com.example.core.model.UserListItem>(subscribers.size + localAccounts.size)
             val seenUsers = HashSet<String>()
             val seenAccountIds = HashSet<String>()
+            val localAccountsByUsername = localAccounts.filter { !it.earthlinkUsername.isNullOrBlank() && !it.isHistoryOnlySubscriber }
+                .associateBy { it.earthlinkUsername!!.trim().lowercase(Locale.US) }
 
             // 1. Add live ISP / demo subscribers
             for (sub in subscribers) {
                 val normUser = sub.userID?.trim()?.lowercase(Locale.US)
-                if (!normUser.isNullOrBlank() && !seenUsers.add(normUser)) {
+                if (normUser.isNullOrBlank()) continue
+
+                val localAcc = localAccountsByUsername[normUser]
+                val preferredProv = localAcc?.operationProvider
+                if (preferredProv != null && sub.originProvider != preferredProv) {
+                    val hasPreferredInSubscribers = subscribers.any {
+                        it.userID?.trim()?.lowercase(Locale.US) == normUser && it.originProvider == preferredProv
+                    }
+                    if (hasPreferredInSubscribers) {
+                        continue
+                    }
+                }
+
+                if (!seenUsers.add(normUser)) {
                     continue
                 }
-                val matchingAccount = localAccountMatcher.findMatching(sub)
+                val matchingAccount = localAcc ?: localAccountMatcher.findMatching(sub)
                 // Archived rows are shown, never hidden (user decision): if the ISP still lists
                 // the subscriber, the live copy wins (stale archive flag), so no skip here.
-                mergedList.add(sub)
+                val effectiveSub = if (preferredProv != null && sub.originProvider != preferredProv) {
+                    sub.copy(originProvider = preferredProv)
+                } else {
+                    sub
+                }
+                mergedList.add(effectiveSub)
                 matchingAccount?.let { acc ->
                     seenAccountIds.add(acc.id)
                     acc.earthlinkUsername?.let {
