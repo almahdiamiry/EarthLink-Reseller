@@ -55,8 +55,26 @@ android {
 
   signingConfigs {
     create("release") {
-      val envKs = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-        ?.removeSurrounding("\"")?.removeSurrounding("'")
+      fun getSigningProp(key: String): String? {
+        System.getenv(key)?.takeIf { it.isNotBlank() }?.let {
+          return it.removeSurrounding("\"").removeSurrounding("'")
+        }
+        val envFile = sequenceOf(rootProject.file(".env"), file(".env")).firstOrNull { it.exists() }
+        if (envFile != null) {
+          for (line in envFile.readLines()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("$key=")) {
+              val v = trimmed.substringAfter("=").trim()
+              if (v.isNotBlank()) {
+                return v.removeSurrounding("\"").removeSurrounding("'")
+              }
+            }
+          }
+        }
+        return null
+      }
+
+      val envKs = getSigningProp("KEYSTORE_PATH")
       val ksFile = sequenceOf(
         envKs?.let { file(it) },
         envKs?.let { rootProject.file(it.removePrefix("/")) },
@@ -64,12 +82,9 @@ android {
         file("earthlink_reseller_release.jks")
       ).filterNotNull().firstOrNull { it.exists() } ?: rootProject.file("earthlink_reseller_release.jks")
 
-      val storePwd = System.getenv("STORE_PASSWORD")?.takeIf { it.isNotBlank() }
-        ?.removeSurrounding("\"")?.removeSurrounding("'") ?: ""
-      val kAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
-        ?.removeSurrounding("\"")?.removeSurrounding("'") ?: "alamiry.earthlink.reseller"
-      val kPwd = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
-        ?.removeSurrounding("\"")?.removeSurrounding("'") ?: ""
+      val storePwd = getSigningProp("STORE_PASSWORD") ?: ""
+      val kAlias = getSigningProp("KEY_ALIAS") ?: "alamiry.earthlink.reseller"
+      val kPwd = getSigningProp("KEY_PASSWORD") ?: ""
 
       storeFile = ksFile
       storePassword = storePwd
