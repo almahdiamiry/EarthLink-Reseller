@@ -183,5 +183,8 @@ class SammGatewayErrorMappingTest {
         assertEquals("http://192.168.1.50:8000/", SammNetworkClient.normalizeBaseUrl("http://192.168.1.50:8000/api/v1/"))
         assertEquals("http://192.168.1.50:8000/", SammNetworkClient.normalizeBaseUrl("http://192.168.1.50:8000"))
         assertEquals("https://samm.iq/", SammNetworkClient.normalizeBaseUrl("  samm.iq  "))
+        assertEquals("http://62.129.141.36/", SammNetworkClient.normalizeBaseUrl("http://62.129.141.36/api/v1/docs"))
+        assertEquals("http://62.129.141.36/", SammNetworkClient.normalizeBaseUrl("http://62.129.141.36/docs"))
+        assertEquals("http://62.129.141.36/", SammNetworkClient.normalizeBaseUrl("http://62.129.141.36/api/v1/openapi.json"))
     }
 }

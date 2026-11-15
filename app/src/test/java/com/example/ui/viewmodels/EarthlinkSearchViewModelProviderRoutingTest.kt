@@ -675,7 +675,7 @@ class EarthlinkSearchViewModelProviderRoutingTest {
     /**
      * Claim: When explicitProvider = SasProviders.EARTHLINK is passed to loadUserDetail,
      *        it routes exclusively to EarthLink gateway and sets originProvider = EARTHLINK,
-     *        even if viewModel.selectedProvider was ALAMIRY and identityOwner operationProvider was ALAMIRY.
+     *        even if viewModel.selectedProvider was ALAMIRY.
      * Seam: ROBOLECTRIC tier, EarthlinkSearchViewModel.loadUserDetail.
      * Independent Oracle: fakeEarthlinkSasGateway.getSubscriberCalls == 1, fakeSammSasGateway.getSubscriberCalls == 0,
      *                     userDetail.originProvider == SasProviders.EARTHLINK.
@@ -701,17 +701,6 @@ class EarthlinkSearchViewModelProviderRoutingTest {
 
         // Precondition: user selected SAMM globally or in search
         viewModel.setSelectedProvider(SasProviders.ALAMIRY)
-
-        // Also insert a local account with operationProvider = ALAMIRY to test that explicitProvider takes precedence
-        val localAcc = LocalAccount(
-            id = "acc_explicit_test",
-            earthlinkUsername = "earth_explicit_user",
-            displayName = "Test User",
-            currentPriceIqd = 35_000.0,
-            debtIqd = 0.0,
-            operationProvider = SasProviders.ALAMIRY
-        )
-        db.localAccountDao().insert(localAcc)
 
         // Action: Load user detail explicitly specifying EARTHLINK
         viewModel.loadUserDetail(

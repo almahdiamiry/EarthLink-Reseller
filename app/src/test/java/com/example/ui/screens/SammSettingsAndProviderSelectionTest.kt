@@ -170,6 +170,13 @@ class SammSettingsAndProviderSelectionTest {
     }
 
     @Test
+    fun sammUrlNormalizer_stripsTrailingDocsAndOpenApi() {
+        assertEquals("http://62.129.141.36", SammUrlNormalizer.normalize("http://62.129.141.36/api/v1/docs"))
+        assertEquals("http://62.129.141.36", SammUrlNormalizer.normalize("http://62.129.141.36/docs"))
+        assertEquals("http://62.129.141.36", SammUrlNormalizer.normalize("http://62.129.141.36/api/v1/openapi.json"))
+    }
+
+    @Test
     fun sammUrlNormalizer_normalizesCombinedRawInput() {
         val result = SammUrlNormalizer.normalize("   samm.domain.com/api/v1/  ")
         assertEquals("https://samm.domain.com", result)

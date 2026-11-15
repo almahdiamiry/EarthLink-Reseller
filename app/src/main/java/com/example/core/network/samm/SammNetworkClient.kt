@@ -51,8 +51,13 @@ class SammNetworkClient(
                 trimmed = "https://$trimmed"
             }
             var withoutTrailingSlash = trimmed.trimEnd('/')
+            if (withoutTrailingSlash.endsWith("/docs", ignoreCase = true)) {
+                withoutTrailingSlash = withoutTrailingSlash.substring(0, withoutTrailingSlash.length - "/docs".length).trimEnd('/')
+            } else if (withoutTrailingSlash.endsWith("/openapi.json", ignoreCase = true)) {
+                withoutTrailingSlash = withoutTrailingSlash.substring(0, withoutTrailingSlash.length - "/openapi.json".length).trimEnd('/')
+            }
             if (withoutTrailingSlash.endsWith("/api/v1", ignoreCase = true)) {
-                withoutTrailingSlash = withoutTrailingSlash.substring(0, withoutTrailingSlash.length - "/api/v1".length)
+                withoutTrailingSlash = withoutTrailingSlash.substring(0, withoutTrailingSlash.length - "/api/v1".length).trimEnd('/')
             }
             return "${withoutTrailingSlash.trimEnd('/')}/"
         }

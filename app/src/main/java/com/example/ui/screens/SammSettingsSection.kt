@@ -58,6 +58,11 @@ object SammUrlNormalizer {
             trimmed = "https://$trimmed"
         }
         var cleaned = trimmed.trimEnd('/')
+        if (cleaned.endsWith("/docs", ignoreCase = true)) {
+            cleaned = cleaned.substring(0, cleaned.length - "/docs".length).trimEnd('/')
+        } else if (cleaned.endsWith("/openapi.json", ignoreCase = true)) {
+            cleaned = cleaned.substring(0, cleaned.length - "/openapi.json".length).trimEnd('/')
+        }
         if (cleaned.endsWith("/api/v1", ignoreCase = true)) {
             cleaned = cleaned.substring(0, cleaned.length - "/api/v1".length).trimEnd('/')
         }
