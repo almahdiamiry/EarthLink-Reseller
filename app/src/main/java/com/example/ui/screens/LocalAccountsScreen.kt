@@ -80,6 +80,7 @@ fun LocalAccountsScreen(
 
     val context = LocalContext.current
     val prefs = remember(context) { (context.applicationContext as EarthlinkApp).preferenceManager }
+    val providerAccessState by prefs.providerAccessStateFlow.collectAsStateWithLifecycle()
     val currentLang by prefs.languageFlow.collectAsStateWithLifecycle()
     val isAr = currentLang == "ar"
 
@@ -218,14 +219,14 @@ fun LocalAccountsScreen(
                 Button(
                     onClick = { pendingBatchTargetProvider = SasProviders.EARTHLINK },
                     modifier = Modifier.weight(1f),
-                    enabled = !isLoading
+                    enabled = !isLoading && providerAccessState.hasEarthlink
                 ) {
                     Text(if (isAr) "تعيين إلى EarthLink" else "Set -> EarthLink", fontSize = 12.sp)
                 }
                 Button(
                     onClick = { pendingBatchTargetProvider = SasProviders.ALAMIRY },
                     modifier = Modifier.weight(1f),
-                    enabled = !isLoading
+                    enabled = !isLoading && providerAccessState.hasSamm
                 ) {
                     Text(if (isAr) "تعيين إلى SAMM" else "Set -> SAMM", fontSize = 12.sp)
                 }
@@ -367,20 +368,18 @@ fun LocalAccountsScreen(
                 pendingBatchTargetProvider = null
                 coroutineScope.launch {
                     try {
-                        val gateway = try {
-                            (context.applicationContext as EarthlinkApp).sasGatewayRouter.getGateway(prov)
-                        } catch (_: Exception) { null }
-                        val probe: (suspend (String) -> com.example.core.network.SasSubscriberPresence?)? =
-                            gateway?.let { g ->
-                                val fn: suspend (String) -> com.example.core.network.SasSubscriberPresence? =
-                                    { username -> g.resolveSubscriberPresence(username) }
-                                fn
-                            }
+                        val gateway = (context.applicationContext as EarthlinkApp).sasGatewayRouter.getGateway(prov)
+                        val probe: suspend (String) -> com.example.core.network.SasSubscriberPresence? =
+                            { username -> gateway.resolveSubscriberPresence(username) }
                         viewModel.executeBatchProviderAssignment(prov, probe)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
-                    } catch (_: Exception) {
-                        // Error surfaced via viewModel error state by the VM.
+                    } catch (e: Exception) {
+                        android.widget.Toast.makeText(
+                            context,
+                            e.message ?: "Provider is not configured.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             },

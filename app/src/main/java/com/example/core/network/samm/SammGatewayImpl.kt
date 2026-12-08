@@ -122,7 +122,7 @@ class SammGatewayImpl(
             com.example.core.model.AccountPackage(
                 accountIndex = p.id,
                 accountName = p.name,
-                canTest = true,
+                canTest = false,
                 price = p.price
             )
         }
@@ -272,9 +272,16 @@ override suspend fun extendSubscriberByDays(
             } catch (t: Throwable) {
                 throw t.toSasGatewayException()
             }
-            if (!nextResp.isSuccessful) break
+            if (!nextResp.isSuccessful) {
+                throw parseSammError(nextResp)
+            }
             val batch = nextResp.body()?.items?.map { it.toSubscriberView() }.orEmpty()
-            if (batch.isEmpty()) break
+            if (batch.isEmpty()) {
+                throw SasInconclusiveException(
+                    statusCode = nextResp.code(),
+                    message = "SAMM subscriber pagination ended prematurely at offset $currentOffset (${accumulated.size}/$total)"
+                )
+            }
             accumulated.addAll(batch)
             currentOffset += batch.size
         }

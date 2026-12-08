@@ -321,18 +321,25 @@ fun UserDetailScreenV2(
     val success by viewModel.actionSuccess.collectAsStateWithLifecycle()
 
     val targetUsername = detail?.userID?.trim() ?: ""
-    val targetProvider = detail?.originProvider ?: provider ?: viewModel.selectedProvider.value
+    val targetProvider = matchingAccountOrNull@ run {
+        detail?.originProvider ?: provider ?: viewModel.selectedProvider.value
+    }
     val matchingAccountFlow = remember(userIndex, targetUsername, targetProvider) {
         if (targetUsername.isNotEmpty()) {
             viewModel.getAccountByUsernameOrId(targetUsername, targetProvider)
-        } else if (userIndex != null && userIndex > 0) {
-            viewModel.getAccountByUsernameOrIdForUser(userIndex, "")
+        } else if (userIndex > 0) {
+            viewModel.getAccountByUsernameOrIdForUser(userIndex, "", targetProvider)
         } else {
             emptyFlow()
         }
     }
     val matchingAccount by matchingAccountFlow.collectAsStateWithLifecycle(initialValue = null)
-    val packagesList by viewModel.packages.collectAsStateWithLifecycle()
+    val effectiveDetailProvider = matchingAccount?.operationProvider ?: detail?.originProvider ?: provider ?: viewModel.selectedProvider.value
+    val packagesByProvider by viewModel.packagesByProvider.collectAsStateWithLifecycle()
+    LaunchedEffect(effectiveDetailProvider) {
+        viewModel.ensurePackagesLoaded(effectiveDetailProvider)
+    }
+    val packagesList = packagesByProvider[effectiveDetailProvider].orEmpty()
 
     var showRefillDialog by rememberSaveable { mutableStateOf(false) }
     var showDepositDialog by rememberSaveable { mutableStateOf(false) }
@@ -368,14 +375,15 @@ fun UserDetailScreenV2(
     val context = LocalContext.current
 
     var ledgerList by remember { mutableStateOf<List<com.example.core.model.LocalLedgerEntry>>(emptyList()) }
-    LaunchedEffect(userIndex, targetUsername, matchingAccount?.id, showHistoryDialog) {
+    LaunchedEffect(userIndex, targetUsername, matchingAccount?.id, effectiveDetailProvider, showHistoryDialog) {
         if (showHistoryDialog) {
             val effIndex = if (userIndex > 0) userIndex else matchingAccount?.ispUserIndex
             val effUsername = targetUsername.ifBlank { matchingAccount?.earthlinkUsername } ?: userId
             viewModel.getUnifiedLedgerForSubscriber(
                 userIndex = effIndex,
                 username = effUsername,
-                fallbackAccountId = matchingAccount?.id
+                fallbackAccountId = matchingAccount?.id,
+                provider = effectiveDetailProvider
             ).collect {
                 ledgerList = it
             }
@@ -523,8 +531,8 @@ fun UserDetailScreenV2(
                     resellerBalance = null
                     // Alamiry prices its own plans and reports its own currency; ask the provider
                     // instead of inventing a figure or a currency.
-                    packageCost = viewModel.getProviderPlanCost(user.accountIndex?.toString())
-                    packageCurrency = viewModel.getProviderCurrency()
+                    packageCost = viewModel.getProviderPlanCost(user.accountIndex?.toString(), provider = currentOpProvider)
+                    packageCurrency = viewModel.getProviderCurrency(provider = currentOpProvider)
                 }
                 isLoadingApiData = false
             }
@@ -1385,7 +1393,8 @@ if (showExtendDialog) {
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
                             showExtendDialog = false
-                            viewModel.extendUser(userIndex, user.userID, days = days)
+                            val extendProvider = matchingAccount?.operationProvider ?: user.originProvider ?: provider ?: viewModel.selectedProvider.value
+                            viewModel.extendUser(user.userIndex, user.userID, days = days, explicitProvider = extendProvider)
                         },
                         enabled = !isSubmitting,
                         modifier = Modifier.height(48.dp),
@@ -3221,21 +3230,24 @@ if (showExtendDialog) {
 
                 if (showPassToolsDialog) {
                     PasswordToolsScreen(
-                        userIndex = userIndex,
+                        userIndex = user.userIndex,
                         userId = user.userID,
                         viewModel = viewModel,
                         currentLang = currentLang,
-                        provider = matchingAccount?.operationProvider ?: detail?.originProvider ?: viewModel.selectedProvider.value,
+                        provider = matchingAccount?.operationProvider ?: detail?.originProvider ?: provider ?: viewModel.selectedProvider.value,
                         onClose = { showPassToolsDialog = false }
                     )
                 }
 
                 if (showEditPackageDialog) {
-                    val packagesList by viewModel.packages.collectAsStateWithLifecycle()
+                    val editPkgProvider = matchingAccount?.operationProvider ?: user.originProvider ?: provider ?: viewModel.selectedProvider.value
+                    LaunchedEffect(editPkgProvider) {
+                        viewModel.ensurePackagesLoaded(editPkgProvider)
+                    }
                     // Real plans from the account's own provider only. An empty list means the
                     // provider could not be reached, and inventing placeholder plans with
                     // placeholder prices is how a free plan came to read as 40,000 IQD.
-                    val displayPackages = packagesList
+                    val displayPackages = packagesByProvider[editPkgProvider].orEmpty()
 
                     var selectedPkg by remember {
                         mutableStateOf(
@@ -3319,7 +3331,8 @@ if (showExtendDialog) {
                                             accountIndex = pkg.accountIndex,
                                             accountName = pkg.accountName,
                                             account = finalAcc,
-                                            newPriceIqd = pkg.price ?: 0.0
+                                            newPriceIqd = pkg.price ?: 0.0,
+                                            explicitProvider = currentOpProvider
                                         )
                                     }
                                 }
@@ -3382,7 +3395,7 @@ if (showExtendDialog) {
                                             operationProvider = currentOpProvider
                                         )
                                         viewModel.updateUserDisplayName(
-                                            userIndex = userIndex,
+                                            userIndex = user.userIndex,
                                             newName = newName,
                                             account = finalAcc
                                         )
@@ -3411,6 +3424,16 @@ if (showExtendDialog) {
                     var providerChangeError by remember { mutableStateOf<String?>(null) }
                     var isCheckingInFlight by remember { mutableStateOf(false) }
                     val coroutineScope = rememberCoroutineScope()
+                    val access = prefs.getProviderAccessState()
+                    // null map = not looked up yet, so the row stays pickable while loading.
+                    var providerPresence by remember { mutableStateOf<Map<String, SasSubscriberPresence>?>(null) }
+                    LaunchedEffect(showEditProviderDialog, user.userID) {
+                        providerPresence = if (showEditProviderDialog) {
+                            viewModel.checkProviderPresence(user.userID)
+                        } else {
+                            null
+                        }
+                    }
 
                     AlertDialog(
                         onDismissRequest = {
@@ -3452,16 +3475,6 @@ if (showExtendDialog) {
                                     color = Color.White
                                 )
 
-val access = prefs.getProviderAccessState()
-                                    // null map = not looked up yet, so the row stays pickable while loading.
-                                    var providerPresence by remember { mutableStateOf<Map<String, SasSubscriberPresence>?>(null) }
-                                    LaunchedEffect(showEditProviderDialog, user.userID) {
-                                        providerPresence = if (showEditProviderDialog) {
-                                            viewModel.checkProviderPresence(user.userID)
-                                        } else {
-                                            null
-                                        }
-                                    }
                                     listOf(
                                         com.example.core.model.SasProviders.EARTHLINK to if (currentLang == "ar") "إيرثلنك (EARTHLINK)" else "EarthLink (EARTHLINK)",
                                         com.example.core.model.SasProviders.ALAMIRY to if (currentLang == "ar") "سام (SAMM)" else "SAMM (SAMM)"
@@ -3552,6 +3565,11 @@ val access = prefs.getProviderAccessState()
                             }
                         },
                         confirmButton = {
+                            val targetConfigured = if (targetProvider == com.example.core.model.SasProviders.EARTHLINK)
+                                access.hasEarthlink else access.hasSamm
+                            val canSaveTarget = !isCheckingInFlight &&
+                                targetProvider != currentOpProvider &&
+                                isProviderRowSelectable(targetConfigured, providerPresence?.get(targetProvider))
                             Button(
                                 onClick = {
                                     val finalAcc = matchingAccount ?: com.example.core.model.LocalAccount(
@@ -3587,7 +3605,7 @@ val access = prefs.getProviderAccessState()
                                         }
                                     }
                                 },
-                                enabled = !isCheckingInFlight,
+                                enabled = canSaveTarget,
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A84FF))
                             ) {
                                 if (isCheckingInFlight) {

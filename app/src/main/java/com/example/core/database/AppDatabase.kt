@@ -100,7 +100,7 @@ interface LocalAccountDao {
      * Returns all matching peer containers without identity precedence or ordering.
      * Callers must not interpret list position as ownership.
      */
-    @Query("SELECT * FROM local_accounts WHERE isHistoryOnlySubscriber = 0 AND ispUserIndex = :userIndex")
+    @Query("SELECT * FROM local_accounts WHERE isHistoryOnlySubscriber = 0 AND operationProvider = 'EARTHLINK' AND ispUserIndex = :userIndex")
     suspend fun findActiveAccountsByIspUserIndex(userIndex: Int): List<LocalAccount>
 
     /**
@@ -121,7 +121,7 @@ interface LocalAccountDao {
         SELECT * FROM local_accounts 
         WHERE isHistoryOnlySubscriber = 0 
           AND (
-               (:userIndex IS NOT NULL AND :userIndex > 0 AND ispUserIndex = :userIndex) 
+               (:userIndex IS NOT NULL AND :userIndex > 0 AND operationProvider = 'EARTHLINK' AND ispUserIndex = :userIndex) 
                OR 
                (:username IS NOT NULL AND earthlinkUsername IS NOT NULL AND LOWER(earthlinkUsername) = LOWER(:username))
           )

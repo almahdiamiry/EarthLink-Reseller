@@ -1193,63 +1193,71 @@ class LocalAccountRepositoryImpl(
             eligibleAccountIds = candidateAccountIds
         }
 
-        return database.withTransaction {
-            val chunkSize = 450
-            val chunks = eligibleAccountIds.chunked(chunkSize)
+        return com.example.core.sync.DataOperationCoordinator.withOperation(com.example.core.sync.DataOperationMode.SYNC) {
+            database.withTransaction {
+                val chunkSize = 450
+                val chunks = eligibleAccountIds.chunked(chunkSize)
 
-            val activeInFlightIds = mutableSetOf<String>()
-            val alreadyOnTargetIds = mutableSetOf<String>()
-            var updatedCount = 0
+                val activeInFlightIds = mutableSetOf<String>()
+                val alreadyOnTargetIds = mutableSetOf<String>()
+                var updatedCount = 0
+                val now = System.currentTimeMillis()
 
-            for (chunk in chunks) {
-                val chunkAccounts = accountDao.getAccountsByIds(chunk)
-                val normalizedIdentifiers = chunkAccounts.flatMap { acc ->
-                    listOfNotNull(
-                        acc.id.trim().takeIf { it.isNotEmpty() }?.lowercase(),
-                        acc.earthlinkUsername?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
-                    )
-                }.distinct()
+                for (chunk in chunks) {
+                    val chunkAccounts = accountDao.getAccountsByIds(chunk)
+                    val normalizedIdentifiers = chunkAccounts.flatMap { acc ->
+                        listOfNotNull(
+                            acc.id.trim().takeIf { it.isNotEmpty() }?.lowercase(),
+                            acc.earthlinkUsername?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+                        )
+                    }.distinct()
 
-                // 1. RE-CHECK active in-flight operations inside transaction (TOCTOU guard)
-                // Match against both LocalAccount.id (UUID) and earthlinkUsername (production pending ops store username).
-                val activeIdentifiers = if (normalizedIdentifiers.isEmpty()) {
-                    emptySet()
-                } else {
-                    accountDao.getActiveInFlightNormalizedIdentifiers(normalizedIdentifiers).toSet()
+                    // 1. RE-CHECK active in-flight operations inside transaction (TOCTOU guard)
+                    // Match against both LocalAccount.id (UUID) and earthlinkUsername (production pending ops store username).
+                    val activeIdentifiers = if (normalizedIdentifiers.isEmpty()) {
+                        emptySet()
+                    } else {
+                        accountDao.getActiveInFlightNormalizedIdentifiers(normalizedIdentifiers).toSet()
+                    }
+                    val inFlight = chunkAccounts.filter { acc ->
+                        acc.id.trim().lowercase() in activeIdentifiers ||
+                            (!acc.earthlinkUsername.isNullOrBlank() && acc.earthlinkUsername.trim().lowercase() in activeIdentifiers)
+                    }.map { it.id }
+                    activeInFlightIds.addAll(inFlight)
+
+                    // 2. Identify accounts already on target provider
+                    val onTarget = accountDao.getAccountIdsAlreadyOnProvider(chunk, targetProvider)
+                    alreadyOnTargetIds.addAll(onTarget)
+
+                    // 3. Eligible accounts for this chunk
+                    val eligibleSet = chunk.filterNot { it in inFlight || it in onTarget }.toSet()
+
+                    // 4. Update eligible accounts and enqueue each updated row into SyncOutbox
+                    val toUpdate = chunkAccounts.filter { it.id in eligibleSet }
+                    for (acc in toUpdate) {
+                        val updatedAcc = acc.copy(
+                            operationProvider = targetProvider,
+                            packageName = if (acc.operationProvider != targetProvider) null else acc.packageName,
+                            updatedAt = now
+                        )
+                        accountDao.update(updatedAcc)
+                        OutboxManager.upsertWithOutbox(outboxDao, "local_accounts", updatedAcc.id, adapter.toJson(updatedAcc))
+                        updatedCount++
+                    }
                 }
-                val inFlight = chunkAccounts.filter { acc ->
-                    acc.id.trim().lowercase() in activeIdentifiers ||
-                        (!acc.earthlinkUsername.isNullOrBlank() && acc.earthlinkUsername.trim().lowercase() in activeIdentifiers)
-                }.map { it.id }
-                activeInFlightIds.addAll(inFlight)
 
-                // 2. Identify accounts already on target provider
-                val onTarget = accountDao.getAccountIdsAlreadyOnProvider(chunk, targetProvider)
-                alreadyOnTargetIds.addAll(onTarget)
+                val skippedDueToPendingNames = activeInFlightIds.map { id -> displayNameById[id] ?: id }
 
-                // 3. Eligible accounts for this chunk
-                val eligibleChunk = chunk.filterNot { it in inFlight || it in onTarget }
-
-                // 4. Update eligible
-                if (eligibleChunk.isNotEmpty()) {
-                    updatedCount += accountDao.updateOperationProviderForAccounts(
-                        eligibleAccountIds = eligibleChunk,
-                        targetProvider = targetProvider
-                    )
-                }
+                BatchProviderResult(
+                    totalSelected = candidateAccountIds.size,
+                    updated = updatedCount,
+                    alreadyTarget = alreadyOnTargetIds.size,
+                    skippedDueToPending = activeInFlightIds.size,
+                    skippedDueToPendingNames = skippedDueToPendingNames,
+                    notOnTargetNames = notOnTargetNames,
+                    notOnAccountNames = notOnAccountNames
+                )
             }
-
-            val skippedDueToPendingNames = activeInFlightIds.map { id -> displayNameById[id] ?: id }
-
-            BatchProviderResult(
-                totalSelected = candidateAccountIds.size,
-                updated = updatedCount,
-                alreadyTarget = alreadyOnTargetIds.size,
-                skippedDueToPending = activeInFlightIds.size,
-                skippedDueToPendingNames = skippedDueToPendingNames,
-                notOnTargetNames = notOnTargetNames,
-                notOnAccountNames = notOnAccountNames
-            )
         }
     }
     override fun getAccountById(id: String): Flow<LocalAccount?> {
@@ -1279,13 +1287,27 @@ class LocalAccountRepositoryImpl(
         return accountDao.findActiveAccountByUsernameOrIdPreferringProviderOneShot(username, provider)
     }
 
-    override suspend fun findActiveAccountsBySubscriberIdentity(userIndex: Int?, username: String?): List<LocalAccount> {
-        if (userIndex != null && userIndex > 0) {
+    override suspend fun findActiveAccountsBySubscriberIdentity(userIndex: Int?, username: String?): List<LocalAccount> =
+        findActiveAccountsBySubscriberIdentity(userIndex, username, provider = null)
+
+    override suspend fun findActiveAccountsBySubscriberIdentity(
+        userIndex: Int?,
+        username: String?,
+        provider: String?
+    ): List<LocalAccount> {
+        val isSamm = provider == com.example.core.model.SasProviders.ALAMIRY
+        if (!isSamm && userIndex != null && userIndex > 0) {
             val byIndex = accountDao.findActiveAccountsByIspUserIndex(userIndex)
             if (byIndex.isNotEmpty()) return byIndex
         }
         if (!username.isNullOrBlank()) {
             val byUsername = accountDao.findActiveAccountsByUsername(username)
+            if (isSamm) {
+                // SAMM numeric customer IDs are unrelated to EarthLink's stored ispUserIndex;
+                // never discard a migrated subscriber's local container because of an old EarthLink index.
+                val matchingProvider = byUsername.filter { it.operationProvider == com.example.core.model.SasProviders.ALAMIRY }
+                return if (matchingProvider.isNotEmpty()) matchingProvider else byUsername
+            }
             return if (userIndex != null && userIndex > 0) {
                 byUsername.filter { it.ispUserIndex == null || it.ispUserIndex == userIndex }
             } else {
@@ -1295,14 +1317,24 @@ class LocalAccountRepositoryImpl(
         return emptyList()
     }
 
-    override fun observeAccountBySubscriberIdentity(userIndex: Int?, username: String?): Flow<LocalAccount?> {
-        val cleanIndex = userIndex?.takeIf { it > 0 }
+    override fun observeAccountBySubscriberIdentity(userIndex: Int?, username: String?): Flow<LocalAccount?> =
+        observeAccountBySubscriberIdentity(userIndex, username, provider = null)
+
+    override fun observeAccountBySubscriberIdentity(
+        userIndex: Int?,
+        username: String?,
+        provider: String?
+    ): Flow<LocalAccount?> {
+        val isSamm = provider == com.example.core.model.SasProviders.ALAMIRY
+        val cleanIndex = if (isSamm) null else userIndex?.takeIf { it > 0 }
         val cleanUser = username?.trim()?.takeIf { it.isNotEmpty() }
 
         return accountDao.observeCandidateAccountsForIdentity(cleanIndex, cleanUser)
             .map { candidates ->
                 if (cleanIndex != null) {
-                    val byIndex = candidates.filter { it.ispUserIndex == cleanIndex }
+                    val byIndex = candidates.filter {
+                        it.operationProvider == com.example.core.model.SasProviders.EARTHLINK && it.ispUserIndex == cleanIndex
+                    }
                     when {
                         byIndex.size == 1 -> byIndex.single()
                         byIndex.size > 1 -> null
@@ -1324,7 +1356,13 @@ class LocalAccountRepositoryImpl(
                     val byUsername = candidates.filter {
                         it.earthlinkUsername != null && it.earthlinkUsername.equals(cleanUser, ignoreCase = true)
                     }
-                    if (byUsername.size == 1) byUsername.single() else null
+                    val preferred = if (isSamm) {
+                        val sammMatches = byUsername.filter { it.operationProvider == com.example.core.model.SasProviders.ALAMIRY }
+                        if (sammMatches.size == 1) sammMatches else byUsername
+                    } else {
+                        byUsername
+                    }
+                    if (preferred.size == 1) preferred.single() else null
                 } else {
                     null
                 }
@@ -1370,6 +1408,13 @@ class LocalAccountRepositoryImpl(
                     } else null
 
                 val updated = if (existing != null) {
+                    val isProviderMigration = account.operationProvider.isNotBlank() &&
+                        existing.operationProvider != account.operationProvider
+                    val mergedHistoryOnly = if (existing.isHistoryOnlySubscriber && !account.isHistoryOnlySubscriber && isProviderMigration) {
+                        false
+                    } else {
+                        existing.isHistoryOnlySubscriber
+                    }
                     existing.copy(
                         displayName = if (account.displayName.isNotBlank()) account.displayName else existing.displayName,
                         phone1 = account.phone1 ?: existing.phone1,
@@ -1379,6 +1424,7 @@ class LocalAccountRepositoryImpl(
                         } else {
                             account.packageName ?: existing.packageName
                         },
+                        isHistoryOnlySubscriber = mergedHistoryOnly,
                         currentPriceIqd = if (account.currentPriceIqd > 0.0) account.currentPriceIqd else existing.currentPriceIqd,
                         nanoIp = account.nanoIp ?: existing.nanoIp,
                         towerName = account.towerName ?: existing.towerName,

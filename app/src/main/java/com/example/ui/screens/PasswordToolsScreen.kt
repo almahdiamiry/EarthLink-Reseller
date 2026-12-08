@@ -79,12 +79,12 @@ fun PasswordToolsScreen(
     var inputAccResetPass by rememberSaveable { mutableStateOf("") }
 
     // Load passwords automatically when entering
-    LaunchedEffect(userIndex, userId, isEarthlink) {
+    LaunchedEffect(userIndex, userId, isEarthlink, provider) {
         viewModel.clearErrorAndSuccess()
         viewModel.clearRevealedPasswords()
         if (isEarthlink) {
-            viewModel.revealUserPassword(userIndex, userId)
-            viewModel.revealAccountPassword(userIndex, userId)
+            viewModel.revealUserPassword(userIndex, userId, explicitProvider = provider)
+            viewModel.revealAccountPassword(userIndex, userId, explicitProvider = provider)
         }
     }
 
@@ -115,7 +115,7 @@ fun PasswordToolsScreen(
             onCancel = { showResetUserPass = false },
             onConfirm = {
                 showResetUserPass = false
-                viewModel.changeUserPassword(userIndex, userId, inputUserResetPass)
+                viewModel.changeUserPassword(userIndex, userId, inputUserResetPass, explicitProvider = provider)
             }
         )
     }
@@ -136,7 +136,7 @@ fun PasswordToolsScreen(
             onCancel = { showResetAccPass = false },
             onConfirm = {
                 showResetAccPass = false
-                viewModel.changeAccountPassword(userIndex, userId, inputAccResetPass)
+                viewModel.changeAccountPassword(userIndex, userId, inputAccResetPass, explicitProvider = provider)
             }
         )
     }

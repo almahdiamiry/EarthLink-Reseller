@@ -103,6 +103,11 @@ interface LocalAccountRepository {
      * Callers must not interpret list position as ownership.
      */
     suspend fun findActiveAccountsBySubscriberIdentity(userIndex: Int?, username: String?): List<LocalAccount>
+    suspend fun findActiveAccountsBySubscriberIdentity(userIndex: Int?, username: String?, provider: String?): List<LocalAccount> =
+        findActiveAccountsBySubscriberIdentity(
+            if (provider == com.example.core.model.SasProviders.ALAMIRY) null else userIndex,
+            username
+        )
 
     /**
      * Observes the active physical container representing the authoritative subscriber identity.
@@ -111,6 +116,11 @@ interface LocalAccountRepository {
      * - Returns null on NOT_FOUND, CONFLICT, or AMBIGUOUS (fails closed; no winner chosen).
      */
     fun observeAccountBySubscriberIdentity(userIndex: Int?, username: String?): Flow<LocalAccount?>
+    fun observeAccountBySubscriberIdentity(userIndex: Int?, username: String?, provider: String?): Flow<LocalAccount?> =
+        observeAccountBySubscriberIdentity(
+            if (provider == com.example.core.model.SasProviders.ALAMIRY) null else userIndex,
+            username
+        )
 
     /**
      * Binds authoritative ISP subscriber identity ([userIndex], optional [ispSubscriberId])

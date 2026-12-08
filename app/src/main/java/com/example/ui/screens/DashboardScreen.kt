@@ -505,14 +505,14 @@ fun DashboardScreen(
                             Button(
                                 onClick = { pendingBatchTargetProvider = com.example.core.model.SasProviders.EARTHLINK },
                                 modifier = Modifier.weight(1f),
-                                enabled = !batchIsRunning
+                                enabled = !batchIsRunning && providerAccessState.hasEarthlink
                             ) {
                                 Text(if (lang == "ar") "تعيين إلى EarthLink" else "Set -> EarthLink", fontSize = 12.sp)
                             }
                             Button(
                                 onClick = { pendingBatchTargetProvider = com.example.core.model.SasProviders.ALAMIRY },
                                 modifier = Modifier.weight(1f),
-                                enabled = !batchIsRunning
+                                enabled = !batchIsRunning && providerAccessState.hasSamm
                             ) {
                                 Text(if (lang == "ar") "تعيين إلى SAMM" else "Set -> SAMM", fontSize = 12.sp)
                             }
@@ -801,20 +801,18 @@ fun DashboardScreen(
                     pendingBatchTargetProvider = null
                     batchCoroutineScope.launch {
                         try {
-                            val gateway = try {
-                                context.sasGatewayRouter.getGateway(prov)
-                            } catch (_: Exception) { null }
-                            val probe: (suspend (String) -> com.example.core.network.SasSubscriberPresence?)? =
-                                gateway?.let { g ->
-                                    val fn: suspend (String) -> com.example.core.network.SasSubscriberPresence? =
-                                        { username -> g.resolveSubscriberPresence(username) }
-                                    fn
-                                }
+                            val gateway = context.sasGatewayRouter.getGateway(prov)
+                            val probe: suspend (String) -> com.example.core.network.SasSubscriberPresence? =
+                                { username -> gateway.resolveSubscriberPresence(username) }
                             viewModel.executeBatchProviderAssignment(prov, probe)
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
-                        } catch (_: Exception) {
-                            // Error is surfaced via viewModel collection state.
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(
+                                context,
+                                e.message ?: "Provider is not configured.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
                         }
                     }
                 },

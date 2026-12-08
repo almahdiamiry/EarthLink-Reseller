@@ -74,6 +74,13 @@ object RemoteEntityValidator {
             ?: existingLocalAccount?.operationProvider
             ?: com.example.core.model.SasProviders.EARTHLINK
 
+        val providerChanged = existingLocalAccount != null && operationProvider != existingLocalAccount.operationProvider
+        val isHistoryOnly = when {
+            d["isHistoryOnlySubscriber"] == true -> true
+            d["isHistoryOnlySubscriber"] == false && providerChanged -> false
+            else -> existingLocalAccount?.isHistoryOnlySubscriber ?: false
+        }
+
         val account = LocalAccount(
             id = id,
             sourceExternalId = d["sourceExternalId"] as? String ?: existingLocalAccount?.sourceExternalId,
@@ -84,7 +91,7 @@ object RemoteEntityValidator {
             phone2 = d["phone2"] as? String ?: existingLocalAccount?.phone2,
             packageName = d["packageName"] as? String ?: existingLocalAccount?.packageName,
             isLegacy = if (existingLocalAccount?.isLegacy == true) true else (d["isLegacy"] as? Boolean ?: false),
-            isHistoryOnlySubscriber = if (d["isHistoryOnlySubscriber"] == true) true else existingLocalAccount?.isHistoryOnlySubscriber ?: false,
+            isHistoryOnlySubscriber = isHistoryOnly,
             currentPriceIqd = (d["currentPriceIqd"] as? Number)?.toDouble() ?: existingLocalAccount?.currentPriceIqd ?: 0.0,
             debtIqd = effectiveDebt,
             loanIqd = loanIqd,

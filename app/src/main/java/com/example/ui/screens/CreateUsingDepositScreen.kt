@@ -52,6 +52,14 @@ fun CreateUsingDepositScreen(
     var selectedPkgIndex by rememberSaveable { mutableStateOf(-1) }
 
     val selectedProvider by viewModel.selectedProvider.collectAsStateWithLifecycle()
+    var lastLoadedProvider by rememberSaveable { mutableStateOf(selectedProvider) }
+
+    LaunchedEffect(selectedProvider) {
+        if (lastLoadedProvider != selectedProvider) {
+            selectedPkgIndex = -1
+            lastLoadedProvider = selectedProvider
+        }
+    }
 
     // Ensure selected provider is valid for current access state
     LaunchedEffect(providerAccess) {
@@ -77,9 +85,9 @@ fun CreateUsingDepositScreen(
     var showConfirmDialog by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
-    LaunchedEffect(selectedPkgIndex) {
+    LaunchedEffect(selectedProvider, selectedPkgIndex) {
         if (selectedPkgIndex != -1) {
-            viewModel.previewPackageCost(selectedPkgIndex)
+            viewModel.previewPackageCost(selectedPkgIndex, selectedProvider)
         }
     }
 
@@ -268,7 +276,13 @@ fun CreateUsingDepositScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable(enabled = isConfigured) { viewModel.setSelectedProvider(provKey) }
+                                        .clickable(enabled = isConfigured) {
+                                            if (selectedProvider != provKey) {
+                                                selectedPkgIndex = -1
+                                                lastLoadedProvider = provKey
+                                                viewModel.setSelectedProvider(provKey)
+                                            }
+                                        }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(12.dp),
@@ -539,7 +553,7 @@ fun CreateUsingDepositScreen(
                         focusManager.clearFocus()
                         showConfirmDialog = true
                     },
-                    enabled = isProviderConfigured && selectedProvider.isNotBlank() && userId.isNotBlank() && selectedPkgIndex != -1 && !isActionLoading,
+                    enabled = isProviderConfigured && selectedProvider.isNotBlank() && userId.isNotBlank() && pkgs.any { it.accountIndex == selectedPkgIndex } && !isActionLoading,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF30D158),
                         disabledContainerColor = Color(0xFF30D158).copy(alpha = 0.35f)

@@ -70,6 +70,10 @@ class EarthlinkSearchViewModel(
         // closing/reopening the app both rebuild the ViewModel, and a lost choice silently
         // retargets every later search back to the login provider.
         prefs.setLastSelectedLoginProvider(provider)
+        // Immediately drop stale packages & cost preview from the previous provider so the UI
+        // never submits old plan IDs or old prices while the new provider's list loads.
+        _packages.value = _packagesByProvider.value[provider].orEmpty()
+        _costPreview.value = null
         // Each provider publishes its own plan list, so the picker must follow the selection.
         loadPackages()
     }
@@ -82,6 +86,10 @@ class EarthlinkSearchViewModel(
 
     private val _selectedUser = MutableStateFlow<UserDetail?>(null)
     val selectedUser = _selectedUser.asStateFlow()
+
+    private val _packagesByProvider = MutableStateFlow<Map<String, List<AccountPackage>>>(emptyMap())
+    val packagesByProvider = _packagesByProvider.asStateFlow()
+    private val packageLoadJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
 
     private val _packages = MutableStateFlow<List<AccountPackage>>(emptyList())
     val packages = _packages.asStateFlow()
@@ -127,8 +135,8 @@ class EarthlinkSearchViewModel(
             localAccountRepository.getActiveAccountByUsernameOrId(username)
         }
 
-    fun getAccountByUsernameOrIdForUser(userIndex: Int?, username: String): Flow<LocalAccount?> =
-        localAccountRepository.observeAccountBySubscriberIdentity(userIndex, username)
+    fun getAccountByUsernameOrIdForUser(userIndex: Int?, username: String, provider: String? = null): Flow<LocalAccount?> =
+        localAccountRepository.observeAccountBySubscriberIdentity(userIndex, username, provider)
 
     fun getLedgerForAccount(accountId: String): Flow<List<com.example.core.model.LocalLedgerEntry>> =
         localLedgerRepository.getLedgerForAccount(accountId)
@@ -136,14 +144,17 @@ class EarthlinkSearchViewModel(
     fun getUnifiedLedgerForSubscriber(
         userIndex: Int?,
         username: String?,
-        fallbackAccountId: String? = null
+        fallbackAccountId: String? = null,
+        provider: String? = null
     ): Flow<List<com.example.core.model.LocalLedgerEntry>> = flow {
-        val peerAccounts = localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, username)
+        val isSamm = provider == com.example.core.model.SasProviders.ALAMIRY
+        val effectiveIndex = if (isSamm) null else userIndex
+        val peerAccounts = localAccountRepository.findActiveAccountsBySubscriberIdentity(effectiveIndex, username, provider)
         val accountIds = peerAccounts.map { it.id }.toMutableList()
         if (!fallbackAccountId.isNullOrBlank() && fallbackAccountId !in accountIds) {
             val fallbackAcc = localAccountRepository.getAccountByIdOneShot(fallbackAccountId)
             if (fallbackAcc != null) {
-                val matches = if (userIndex != null && userIndex > 0) {
+                val matches = if (!isSamm && userIndex != null && userIndex > 0) {
                     if (fallbackAcc.ispUserIndex != null) {
                         fallbackAcc.ispUserIndex == userIndex
                     } else {
@@ -199,10 +210,10 @@ class EarthlinkSearchViewModel(
      * does not publish one. A returned 0.0 is a real price (a free plan), never a stand-in for
      * "unknown" - conflating the two is what made a free plan display as a fabricated amount.
      */
-    suspend fun getProviderPlanCost(planId: String?): Double? {
+    suspend fun getProviderPlanCost(planId: String?, provider: String? = null): Double? {
         val id = planId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val provider = _selectedProvider.value
-        if (provider == com.example.core.model.SasProviders.ALAMIRY) {
+        val targetProvider = provider ?: _selectedProvider.value
+        if (targetProvider == com.example.core.model.SasProviders.ALAMIRY) {
             return withContext(Dispatchers.IO) {
                 runCatching {
                     sasGatewayRouter.getGateway(com.example.core.model.SasProviders.ALAMIRY)
@@ -465,8 +476,10 @@ class EarthlinkSearchViewModel(
                             if (syntheticCandidate != null) {
                                 return@withContext syntheticCandidate
                             }
-                            val matches = if (userIndex > 0) {
-                                localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, sanitizedUserId)
+                            val matches = if (userIndex > 0 && currentProvider != com.example.core.model.SasProviders.ALAMIRY) {
+                                localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, sanitizedUserId, currentProvider)
+                            } else if (!sanitizedUserId.isNullOrBlank()) {
+                                localAccountRepository.findActiveAccountsBySubscriberIdentity(null, sanitizedUserId, currentProvider)
                             } else {
                                 emptyList()
                             }
@@ -624,8 +637,9 @@ class EarthlinkSearchViewModel(
                         } else null
 
                         val expirationMillis = sub.expiresAt?.let { com.example.ui.screens.SubscriberDisplayRules.parseInstantMillis(it) }
+                        val providerPkgs = _packagesByProvider.value[targetProvider].orEmpty()
                         val resolvedPkg = sub.planName?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
-                            ?: _packages.value.find { it.accountIndex.toString() == sub.planId || it.accountIndex == sub.planId?.toIntOrNull() }?.accountName
+                            ?: providerPkgs.find { it.accountIndex.toString() == sub.planId || it.accountIndex == sub.planId?.toIntOrNull() }?.accountName
                             ?: foundLocal?.packageName?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
                             ?: _selectedUser.value?.packageName?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
 
@@ -751,19 +765,39 @@ class EarthlinkSearchViewModel(
         }
     }
 
+    fun ensurePackagesLoaded(provider: String, forceRefresh: Boolean = false) {
+        if (!forceRefresh && !_packagesByProvider.value[provider].isNullOrEmpty()) return
+        loadPackagesForProvider(provider)
+    }
+
     private fun loadPackages() {
-        val provider = _selectedProvider.value
+        loadPackagesForProvider(_selectedProvider.value)
+    }
+
+    private fun loadPackagesForProvider(provider: String) {
+        packageLoadJobs[provider]?.cancel()
         if (provider == com.example.core.model.SasProviders.ALAMIRY) {
             // Alamiry's credential is the SAMM API token, not the EarthLink one, so the EarthLink
             // credential guard below must not gate it: an Alamiry-only login still needs its real
             // plan list, otherwise the change-plan picker falls back to placeholder plans.
-            if (prefs.getSammToken().isNullOrBlank()) return
-            viewModelScope.launch {
-                _packages.value = runCatching {
+            if (prefs.getSammToken().isNullOrBlank()) {
+                _packagesByProvider.value = _packagesByProvider.value + (provider to emptyList())
+                if (_selectedProvider.value == provider) {
+                    _packages.value = emptyList()
+                }
+                return
+            }
+            packageLoadJobs[provider] = viewModelScope.launch {
+                val pkgs = runCatching {
                     sasGatewayRouter.getGateway(com.example.core.model.SasProviders.ALAMIRY).listPackages()
-                }.getOrElse {
-                    Log.e("EarthlinkSearchVM", "Failed to load Alamiry packages: ${it.message}")
+                }.getOrElse { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    Log.e("EarthlinkSearchVM", "Failed to load Alamiry packages: ${e.message}")
                     emptyList()
+                }
+                _packagesByProvider.value = _packagesByProvider.value + (provider to pkgs)
+                if (_selectedProvider.value == provider) {
+                    _packages.value = pkgs
                 }
             }
             return
@@ -771,12 +805,21 @@ class EarthlinkSearchViewModel(
 
         val token = prefs.getAuthToken()
         val isDemo = prefs.getDemoMode()
-        if (token.isNullOrEmpty() && !isDemo) return
+        if (token.isNullOrEmpty() && !isDemo) {
+            _packagesByProvider.value = _packagesByProvider.value + (provider to emptyList())
+            if (_selectedProvider.value == provider) {
+                _packages.value = emptyList()
+            }
+            return
+        }
 
-        viewModelScope.launch {
+        packageLoadJobs[provider] = viewModelScope.launch {
             try {
                 val pkgs = gateway.getPackages()
-                _packages.value = pkgs
+                _packagesByProvider.value = _packagesByProvider.value + (provider to pkgs)
+                if (_selectedProvider.value == provider) {
+                    _packages.value = pkgs
+                }
             } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e;
                 if (e.message?.contains("Session expired") == true) {
                     Log.w("EarthlinkSearchVM", "Session expired. Skipping packages load.")
@@ -788,18 +831,20 @@ class EarthlinkSearchViewModel(
             // plansCache is primed and entering subscriber detail incurs zero first-visit lag.
             if (!prefs.getSammToken().isNullOrBlank()) {
                 runCatching {
-                    sasGatewayRouter.getGateway(com.example.core.model.SasProviders.ALAMIRY).listPackages()
+                    val sammPkgs = sasGatewayRouter.getGateway(com.example.core.model.SasProviders.ALAMIRY).listPackages()
+                    _packagesByProvider.value = _packagesByProvider.value + (com.example.core.model.SasProviders.ALAMIRY to sammPkgs)
                 }
             }
         }
     }
 
     /**
-     * The currency label the selected provider reports, or null when it reports none.
+     * The currency label the target provider reports, or null when it reports none.
      * Display follows the provider; nothing here assumes a currency.
      */
-    suspend fun getProviderCurrency(): String? {
-        if (_selectedProvider.value != com.example.core.model.SasProviders.ALAMIRY) return null
+    suspend fun getProviderCurrency(provider: String? = null): String? {
+        val targetProvider = provider ?: _selectedProvider.value
+        if (targetProvider != com.example.core.model.SasProviders.ALAMIRY) return null
         return withContext(Dispatchers.IO) {
             runCatching {
                 sasGatewayRouter.getGateway(com.example.core.model.SasProviders.ALAMIRY).getCurrencyLabel()
@@ -807,19 +852,23 @@ class EarthlinkSearchViewModel(
         }
     }
 
-    fun previewPackageCost(pkgIndex: Int) {
+    fun previewPackageCost(pkgIndex: Int, provider: String? = null) {
         _costPreview.value = null
         viewModelScope.launch {
-            val provider = _selectedProvider.value?.takeIf { com.example.core.model.SasProviders.isValid(it) }
+            val targetProvider = (provider ?: _selectedProvider.value)
+                ?.takeIf { com.example.core.model.SasProviders.isValid(it) }
                 ?: com.example.core.model.SasProviders.EARTHLINK
-            if (provider == com.example.core.model.SasProviders.ALAMIRY) {
-                val cached = _packages.value.find { it.accountIndex == pkgIndex }?.price
+            if (targetProvider == com.example.core.model.SasProviders.ALAMIRY) {
+                val cached = _packagesByProvider.value[targetProvider]?.find { it.accountIndex == pkgIndex }?.price
                 if (cached != null) {
-                    _costPreview.value = cached
+                    if (_selectedProvider.value == targetProvider) _costPreview.value = cached
                 } else {
                     try {
                         val pkgs = sasGatewayRouter.getGateway(com.example.core.model.SasProviders.ALAMIRY).listPackages()
-                        _costPreview.value = pkgs.find { it.accountIndex == pkgIndex }?.price
+                        _packagesByProvider.value = _packagesByProvider.value + (targetProvider to pkgs)
+                        if (_selectedProvider.value == targetProvider) {
+                            _costPreview.value = pkgs.find { it.accountIndex == pkgIndex }?.price
+                        }
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         _error.value = "Failed package cost preview: ${e.message}"
@@ -828,7 +877,9 @@ class EarthlinkSearchViewModel(
             } else {
                 try {
                     val cost = gateway.getAccountCost(pkgIndex)
-                    _costPreview.value = cost
+                    if (_selectedProvider.value == targetProvider) {
+                        _costPreview.value = cost
+                    }
                 } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e;
                     _error.value = "Failed package cost preview: ${e.message}"
                 }
@@ -968,9 +1019,12 @@ class EarthlinkSearchViewModel(
                 }
 
                 val cost = if (isSamm) {
-                    val cachedCost = _packages.value.find { it.accountIndex == pkgIndex }?.price
+                    val cachedCost = _packagesByProvider.value[com.example.core.model.SasProviders.ALAMIRY]
+                        ?.find { it.accountIndex == pkgIndex }?.price
                     val authoritativeCost = cachedCost ?: try {
-                        sammGateway!!.listPackages().find { it.accountIndex == pkgIndex }?.price
+                        val sammPkgs = sammGateway!!.listPackages()
+                        _packagesByProvider.value = _packagesByProvider.value + (com.example.core.model.SasProviders.ALAMIRY to sammPkgs)
+                        sammPkgs.find { it.accountIndex == pkgIndex }?.price
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         null
@@ -1487,7 +1541,8 @@ class EarthlinkSearchViewModel(
         userIndex: Int,
         userId: String,
         intentId: String? = null,
-        days: Int = DEFAULT_EXTEND_DAYS
+        days: Int = DEFAULT_EXTEND_DAYS,
+        explicitProvider: String? = null
     ): kotlinx.coroutines.Job {
         val lock = getAccountLock("${userId}:EXTEND")
 
@@ -1514,11 +1569,14 @@ class EarthlinkSearchViewModel(
                     return@launch
                 }
 
+                val preferredFallback = explicitProvider
+                    ?: _selectedUser.value?.takeIf { it.userID.equals(userId, ignoreCase = true) }?.originProvider
+                    ?: _selectedProvider.value
                 val account = withContext(Dispatchers.IO) {
-                    localAccountRepository.findActiveAccountByUsernameOrIdPreferringProviderOneShot(userId, _selectedProvider.value)
+                    localAccountRepository.findActiveAccountByUsernameOrIdPreferringProviderOneShot(userId, preferredFallback)
                         ?: localAccountRepository.findAccountByUsernameOrIdOneShot(userId)
                 }
-                val accountProvider = account?.operationProvider ?: _selectedProvider.value
+                val accountProvider = account?.operationProvider ?: preferredFallback
 
                 localLedgerRepository.recordPendingOperation(
                     PendingExternalOperation(
@@ -1642,9 +1700,16 @@ class EarthlinkSearchViewModel(
         }
     }
 
-    fun toggleUserActive(userIndex: Int, userId: String, active: Boolean): kotlinx.coroutines.Job =
+    fun toggleUserActive(
+        userIndex: Int,
+        userId: String,
+        active: Boolean,
+        explicitProvider: String? = null
+    ): kotlinx.coroutines.Job =
         viewModelScope.launch {
-            val fallbackProvider = _selectedProvider.value
+            val fallbackProvider = explicitProvider
+                ?: _selectedUser.value?.takeIf { it.userID.equals(userId, ignoreCase = true) }?.originProvider
+                ?: _selectedProvider.value
             var actionProvider = fallbackProvider
             if (isSyntheticLocalIspIdentity(userIndex, userId)) {
                 _error.value = "Action unavailable for local-only account."
@@ -1654,7 +1719,7 @@ class EarthlinkSearchViewModel(
             _error.value = null
             try {
                 val localAcc = withContext(Dispatchers.IO) {
-                    localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, userId).firstOrNull()
+                    localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, userId, fallbackProvider).firstOrNull()
                         ?: localAccountRepository.findActiveAccountByUsernameOrIdPreferringProviderOneShot(userId, fallbackProvider)
                 }
                 val accountProvider = localAcc?.operationProvider ?: _selectedUser.value?.originProvider ?: fallbackProvider
@@ -1714,10 +1779,13 @@ class EarthlinkSearchViewModel(
         accountIndex: Int,
         accountName: String,
         account: LocalAccount? = null,
-        newPriceIqd: Double? = null
+        newPriceIqd: Double? = null,
+        explicitProvider: String? = null
     ): kotlinx.coroutines.Job =
         viewModelScope.launch {
-            val fallbackProvider = _selectedProvider.value
+            val fallbackProvider = explicitProvider
+                ?: _selectedUser.value?.takeIf { it.userID.equals(userId, ignoreCase = true) }?.originProvider
+                ?: _selectedProvider.value
             if (isSyntheticLocalIspIdentity(userIndex, userId)) {
                 _error.value = "Action unavailable for local-only account."
                 return@launch
@@ -1727,7 +1795,7 @@ class EarthlinkSearchViewModel(
             try {
                 val localAcc = if (account == null) {
                     withContext(Dispatchers.IO) {
-                        localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, userId).firstOrNull()
+                        localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, userId, fallbackProvider).firstOrNull()
                             ?: localAccountRepository.findActiveAccountByUsernameOrIdPreferringProviderOneShot(userId, fallbackProvider)
                     }
                 } else null
@@ -1777,19 +1845,22 @@ class EarthlinkSearchViewModel(
         _revealedAccountPass.value = null
     }
 
-    fun revealUserPassword(userIndex: Int, userId: String): kotlinx.coroutines.Job =
+    fun revealUserPassword(userIndex: Int, userId: String, explicitProvider: String? = null): kotlinx.coroutines.Job =
         viewModelScope.launch {
             if (isSyntheticLocalIspIdentity(userIndex, userId)) {
                 _revealedUserPass.value = null
                 _error.value = "Action unavailable for local-only account."
                 return@launch
             }
+            val fallbackProvider = explicitProvider
+                ?: _selectedUser.value?.takeIf { it.userID.equals(userId, ignoreCase = true) }?.originProvider
+                ?: _selectedProvider.value
             // Only EarthLink's API ever returns a stored password. SAMM never echoes one back and
             // exposes no reveal endpoint, so calling the EarthLink gateway with a SAMM username
             // could only ever fail.
-            val accountProvider = localAccountRepository
-                .findActiveAccountByUsernameOrIdOneShot(userId)?.operationProvider
-                ?: _selectedProvider.value
+            val localAcc = localAccountRepository
+                .findActiveAccountByUsernameOrIdPreferringProviderOneShot(userId, fallbackProvider)
+            val accountProvider = localAcc?.operationProvider ?: fallbackProvider
             if (accountProvider != com.example.core.model.SasProviders.EARTHLINK) {
                 _revealedUserPass.value = null
                 _error.value = if (prefs.getLanguage() == "ar")
@@ -1798,7 +1869,8 @@ class EarthlinkSearchViewModel(
                 return@launch
             }
             try {
-                val pass = gateway.showUserPassword(userIndex, userId)
+                val resolvedIdx = localAcc?.ispUserIndex ?: userIndex
+                val pass = gateway.showUserPassword(resolvedIdx, userId)
                 if (pass.isNullOrBlank()) {
                     _revealedUserPass.value = null
                     _error.value = "Failed to reveal user password."
@@ -1812,16 +1884,19 @@ class EarthlinkSearchViewModel(
             }
         }
 
-    fun revealAccountPassword(userIndex: Int, userId: String): kotlinx.coroutines.Job =
+    fun revealAccountPassword(userIndex: Int, userId: String, explicitProvider: String? = null): kotlinx.coroutines.Job =
         viewModelScope.launch {
             if (isSyntheticLocalIspIdentity(userIndex, userId)) {
                 _revealedAccountPass.value = null
                 _error.value = "Action unavailable for local-only account."
                 return@launch
             }
-            val accountProvider = localAccountRepository
-                .findActiveAccountByUsernameOrIdOneShot(userId)?.operationProvider
+            val fallbackProvider = explicitProvider
+                ?: _selectedUser.value?.takeIf { it.userID.equals(userId, ignoreCase = true) }?.originProvider
                 ?: _selectedProvider.value
+            val localAcc = localAccountRepository
+                .findActiveAccountByUsernameOrIdPreferringProviderOneShot(userId, fallbackProvider)
+            val accountProvider = localAcc?.operationProvider ?: fallbackProvider
             if (accountProvider != com.example.core.model.SasProviders.EARTHLINK) {
                 _revealedAccountPass.value = null
                 _error.value = if (prefs.getLanguage() == "ar")
@@ -1830,7 +1905,8 @@ class EarthlinkSearchViewModel(
                 return@launch
             }
             try {
-                val pass = gateway.showAccountPassword(userIndex, userId)
+                val resolvedIdx = localAcc?.ispUserIndex ?: userIndex
+                val pass = gateway.showAccountPassword(resolvedIdx, userId)
                 if (pass.isNullOrBlank()) {
                     _revealedAccountPass.value = null
                     _error.value = "Failed to reveal broadband account password."
@@ -1844,9 +1920,11 @@ class EarthlinkSearchViewModel(
             }
         }
 
-    fun changeUserPassword(userIndex: Int, userId: String, newPass: String): kotlinx.coroutines.Job =
+    fun changeUserPassword(userIndex: Int, userId: String, newPass: String, explicitProvider: String? = null): kotlinx.coroutines.Job =
         viewModelScope.launch {
-            val fallbackProvider = _selectedProvider.value
+            val fallbackProvider = explicitProvider
+                ?: _selectedUser.value?.takeIf { it.userID.equals(userId, ignoreCase = true) }?.originProvider
+                ?: _selectedProvider.value
             if (isSyntheticLocalIspIdentity(userIndex, userId)) {
                 _error.value = "Action unavailable for local-only account."
                 return@launch
@@ -1855,8 +1933,8 @@ class EarthlinkSearchViewModel(
             _error.value = null
             try {
                 val localAcc = withContext(Dispatchers.IO) {
-                    localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, userId).firstOrNull()
-                        ?: localAccountRepository.findActiveAccountByUsernameOrIdOneShot(userId)
+                    localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, userId, fallbackProvider).firstOrNull()
+                        ?: localAccountRepository.findActiveAccountByUsernameOrIdPreferringProviderOneShot(userId, fallbackProvider)
                 }
                 val accountProvider = localAcc?.operationProvider ?: fallbackProvider
                 val targetGateway = sasGatewayRouter.getGateway(accountProvider)
@@ -1876,24 +1954,32 @@ class EarthlinkSearchViewModel(
             }
         }
 
-    fun changeAccountPassword(userIndex: Int, userId: String, newPass: String): kotlinx.coroutines.Job =
+    fun changeAccountPassword(userIndex: Int, userId: String, newPass: String, explicitProvider: String? = null): kotlinx.coroutines.Job =
         viewModelScope.launch {
             if (isSyntheticLocalIspIdentity(userIndex, userId)) {
                 _error.value = "Action unavailable for local-only account."
                 return@launch
             }
+            val fallbackProvider = explicitProvider
+                ?: _selectedUser.value?.takeIf { it.userID.equals(userId, ignoreCase = true) }?.originProvider
+                ?: _selectedProvider.value
             _isActionLoading.value = true
             _error.value = null
             try {
                 val localAcc = withContext(Dispatchers.IO) {
-                    localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, userId).firstOrNull()
-                        ?: localAccountRepository.findActiveAccountByUsernameOrIdOneShot(userId)
+                    localAccountRepository.findActiveAccountsBySubscriberIdentity(userIndex, userId, fallbackProvider).firstOrNull()
+                        ?: localAccountRepository.findActiveAccountByUsernameOrIdPreferringProviderOneShot(userId, fallbackProvider)
                 }
-                // Route through the provider seam. Calling the EarthLink gateway directly here is
-                // what left this button doing nothing for SAMM subscribers.
-                val accountProvider = localAcc?.operationProvider ?: _selectedProvider.value
-                val targetGateway = sasGatewayRouter.getGateway(accountProvider)
-                val success = targetGateway.changePassword(userId, newPass).isApplied
+                // Route through the provider seam. On EarthLink, PPPoE broadband line password
+                // uses changeAccountPassword (distinct from portal password changeUserPassword).
+                val accountProvider = localAcc?.operationProvider ?: fallbackProvider
+                val success = if (accountProvider == com.example.core.model.SasProviders.EARTHLINK) {
+                    val resolvedIdx = localAcc?.ispUserIndex ?: userIndex
+                    gateway.changeAccountPassword(resolvedIdx, userId, newPass)
+                } else {
+                    val targetGateway = sasGatewayRouter.getGateway(accountProvider)
+                    targetGateway.changePassword(userId, newPass).isApplied
+                }
                 if (success) {
                     _revealedAccountPass.value = newPass
                     _actionSuccess.value = if (prefs.getLanguage() == "ar") "تم تغيير كلمة مرور الاشتراك بنجاح." else "Broadband account password changed successfully."
@@ -1938,7 +2024,9 @@ val targetUserId = account?.earthlinkUsername ?: _selectedUser.value?.userID ?: 
             // Route through the provider seam: this action is offered for every provider, and
             // calling the EarthLink gateway directly sent Alamiry subscriber ids to the wrong ISP.
             val accountProvider = (account ?: localAccountRepository.findAccountByUsernameOrIdOneShot(targetUserId))
-                ?.operationProvider ?: _selectedProvider.value
+                ?.operationProvider
+                ?: _selectedUser.value?.takeIf { it.userID.equals(targetUserId, ignoreCase = true) }?.originProvider
+                ?: _selectedProvider.value
             val targetGateway = sasGatewayRouter.getGateway(accountProvider)
             val opResult = targetGateway.updateDisplayName(targetUserId, newName)
             if (opResult.isApplied) {

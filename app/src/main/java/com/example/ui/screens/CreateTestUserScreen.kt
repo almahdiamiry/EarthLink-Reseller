@@ -51,7 +51,11 @@ fun CreateTestUserScreen(
     var name by rememberSaveable { mutableStateOf("") }
     var selectedPkgIndex by rememberSaveable { mutableStateOf(-1) }
 
-    val pkgs by viewModel.packages.collectAsStateWithLifecycle()
+    val packagesByProvider by viewModel.packagesByProvider.collectAsStateWithLifecycle()
+    val pkgs = packagesByProvider[com.example.core.model.SasProviders.EARTHLINK].orEmpty()
+    LaunchedEffect(Unit) {
+        viewModel.ensurePackagesLoaded(com.example.core.model.SasProviders.EARTHLINK)
+    }
     val isActionLoading by viewModel.isActionLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val success by viewModel.actionSuccess.collectAsStateWithLifecycle()
