@@ -1109,6 +1109,7 @@ class EarthlinkSearchViewModel(
         account: LocalAccount,
         amount: Double,
         note: String? = null,
+        idempotencyKey: String? = null,
         onSuccess: (() -> Unit)? = null,
         onError: ((String) -> Unit)? = null
     ): kotlinx.coroutines.Job = viewModelScope.launch(Dispatchers.IO) {
@@ -1120,7 +1121,8 @@ class EarthlinkSearchViewModel(
             localLedgerRepository.recordAccountPayment(
                 account = account,
                 amount = amount,
-                note = payNote
+                note = payNote,
+                idempotencyKey = idempotencyKey
             )
             syncRepo?.requestSync(com.example.domain.repository.SyncReason.USER_ACTION)
             try {
@@ -1149,6 +1151,7 @@ class EarthlinkSearchViewModel(
         account: LocalAccount,
         amount: Double,
         note: String? = null,
+        idempotencyKey: String? = null,
         onSuccess: (() -> Unit)? = null,
         onError: ((String) -> Unit)? = null
     ): kotlinx.coroutines.Job = viewModelScope.launch(Dispatchers.IO) {
@@ -1159,7 +1162,8 @@ class EarthlinkSearchViewModel(
             localLedgerRepository.recordAccountDebt(
                 account = account,
                 amount = amount,
-                note = debtNote
+                note = debtNote,
+                idempotencyKey = idempotencyKey
             )
             syncRepo?.requestSync(com.example.domain.repository.SyncReason.USER_ACTION)
             try {
@@ -1955,10 +1959,10 @@ val targetUserId = account?.earthlinkUsername ?: _selectedUser.value?.userID ?: 
             }
         }
 
-    suspend fun hasActivePendingOperation(accountId: String): Boolean {
-        if (accountId.isBlank()) return false
+    suspend fun hasActivePendingOperation(accountId: String, username: String? = null): Boolean {
+        if (accountId.isBlank() && username.isNullOrBlank()) return false
         return withContext(Dispatchers.IO) {
-            localLedgerRepository.getPendingOperationByAccountId(accountId) != null
+            localLedgerRepository.getActivePendingOperationForAccount(accountId, username) != null
         }
     }
 
@@ -2007,7 +2011,7 @@ val targetUserId = account?.earthlinkUsername ?: _selectedUser.value?.userID ?: 
         _isActionLoading.value = true
         _error.value = null
         try {
-            if (hasActivePendingOperation(account.id)) {
+            if (hasActivePendingOperation(account.id, account.earthlinkUsername)) {
                 val msg = "Cannot change provider: account has an active in-flight operation."
                 _error.value = msg
                 onError(msg)

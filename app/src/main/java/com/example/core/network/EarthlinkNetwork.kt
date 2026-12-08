@@ -223,8 +223,10 @@ data class PasswordReq(val userindex: Int, val userid: String)
 @JsonClass(generateAdapter = true)
 data class ChangePasswordReq(val userindex: Int, val userid: String, val NewPassword: String)
 
-class NetworkClient(private val context: Context) {
-    private val prefManager = PreferenceManager(context)
+class NetworkClient(
+    private val context: Context,
+    private val prefManager: PreferenceManager = PreferenceManager(context)
+) {
     private val tokenLock = Any()
 
     private val moshi = Moshi.Builder()

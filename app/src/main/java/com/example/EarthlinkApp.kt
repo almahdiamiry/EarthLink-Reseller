@@ -41,7 +41,7 @@ class EarthlinkApp : Application() {
         }
     }
 
-    val apiService: NetworkClient by lazy { NetworkClient(this) }
+    val apiService: NetworkClient by lazy { NetworkClient(this, preferenceManager) }
     val earthlinkGateway: EarthlinkGateway by lazy { EarthlinkGatewayImpl(apiService.apiService, preferenceManager) }
     val sasGatewayAdapter by lazy { com.example.core.network.EarthlinkSasGatewayAdapter(earthlinkGateway) }
     val sasGatewayRouter by lazy { com.example.core.network.SasGatewayRouter(sasGatewayAdapter, preferenceManager) }
@@ -59,7 +59,8 @@ class EarthlinkApp : Application() {
             ledgerDao = database.localLedgerEntryDao(),
             batchDao = database.importBatchDao(),
             metadataDao = database.syncMetadataDao(),
-            auditDao = database.auditLogDao()
+            auditDao = database.auditLogDao(),
+            prefManager = preferenceManager
         )
     }
 
@@ -118,8 +119,12 @@ class EarthlinkApp : Application() {
         val processStartMs = System.currentTimeMillis()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                // Recover EARTHLINK orphans via authoritative 4-tuple statement verification first,
+                // then recover remaining providers (e.g. ALAMIRY) via SasGatewayRouter.
+                localLedgerRepository.recoverColdStartOrphanedOperations(earthlinkGateway, processStartMs)
                 localLedgerRepository.recoverColdStartOrphanedOperations(sasGatewayRouter, processStartMs)
                 localLedgerRepository.sweepAndResolvePendingOperations(earthlinkGateway)
+                localLedgerRepository.sweepAndResolvePendingOperations(sasGatewayRouter)
             } catch (e: Throwable) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 android.util.Log.e("EarthlinkApp", "Startup pending operations recovery sweep failed", e)

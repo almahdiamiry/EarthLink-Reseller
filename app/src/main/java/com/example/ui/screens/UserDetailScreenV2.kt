@@ -965,14 +965,17 @@ fun UserDetailScreenV2(
 
             var priceInput by rememberSaveable { mutableStateOf("") }
             var noteInput by rememberSaveable { mutableStateOf("") }
-            var isSubmitting by rememberSaveable { mutableStateOf(false) }
+            // Plain remember, not rememberSaveable: rotating while a submit is in flight must not lock the button.
+            var isSubmitting by remember { mutableStateOf(false) }
+            val submissionKey = remember { java.util.UUID.randomUUID().toString() }
             
             val currentDebt = matchingAccount?.debtIqd ?: 0.0
 val parsedPrice = (com.example.core.ledger.MoneyParser.parseUiThousandsAmount(priceInput) ?: 0L).toDouble()
             val currentAdvance = matchingAccount?.advanceIqd ?: 0.0
             val currentLoan = matchingAccount?.loanIqd ?: 0.0
 
-            val performDeposit: () -> Unit = {
+            val performDeposit: () -> Unit = performDeposit@{
+                if (isSubmitting) return@performDeposit
                 val parsedPriceVal = (com.example.core.ledger.MoneyParser.parseUiThousandsAmount(priceInput) ?: 0L).toDouble()
                 if (parsedPriceVal <= 0.0) {
                     android.widget.Toast.makeText(
@@ -1003,6 +1006,7 @@ val parsedPrice = (com.example.core.ledger.MoneyParser.parseUiThousandsAmount(pr
                         account = accToUse,
                         amount = parsedPriceVal,
                         note = noteVal,
+                        idempotencyKey = submissionKey,
                         onSuccess = {
                             showDepositDialog = false
                             isSubmitting = false
@@ -1428,7 +1432,9 @@ if (showExtendDialog) {
 
             var priceInput by rememberSaveable { mutableStateOf("") }
             var noteInput by rememberSaveable { mutableStateOf("") }
-            var isSubmitting by rememberSaveable { mutableStateOf(false) }
+            // Plain remember, not rememberSaveable: rotating while a submit is in flight must not lock the button.
+            var isSubmitting by remember { mutableStateOf(false) }
+            val submissionKey = remember { java.util.UUID.randomUUID().toString() }
             
             val currentDebt = matchingAccount?.debtIqd ?: 0.0
             val parsedPrice = (com.example.core.ledger.MoneyParser.parseUiThousandsAmount(priceInput) ?: 0L).toDouble()
@@ -1443,7 +1449,8 @@ if (showExtendDialog) {
                 amount = parsedPrice
             )
             
-            val performAddDebt: () -> Unit = {
+            val performAddDebt: () -> Unit = performAddDebt@{
+                if (isSubmitting) return@performAddDebt
                 val parsedPriceVal = (com.example.core.ledger.MoneyParser.parseUiThousandsAmount(priceInput) ?: 0L).toDouble()
                 if (parsedPriceVal <= 0.0) {
                     android.widget.Toast.makeText(
@@ -1474,6 +1481,7 @@ if (showExtendDialog) {
                         account = accToUse,
                         amount = parsedPriceVal,
                         note = noteVal,
+                        idempotencyKey = submissionKey,
                         onSuccess = {
                             showDebtDialog = false
                             isSubmitting = false
@@ -3559,7 +3567,7 @@ val access = prefs.getProviderAccessState()
                                     providerChangeError = null
                                     coroutineScope.launch {
                                         try {
-                                            val hasInFlight = viewModel.hasActivePendingOperation(finalAcc.id)
+                                            val hasInFlight = viewModel.hasActivePendingOperation(finalAcc.id, user.userID)
                                             if (hasInFlight) {
                                                 providerChangeError = "Cannot change provider: account has an active in-flight operation."
                                                 return@launch

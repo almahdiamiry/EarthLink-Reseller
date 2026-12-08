@@ -200,6 +200,8 @@ interface LocalLedgerRepository {
     suspend fun getPendingOperationByIntentId(operationIntentId: String): PendingExternalOperation?
     suspend fun getPendingOperationByTransactionId(businessTransactionId: String): PendingExternalOperation?
     suspend fun getPendingOperationByAccountId(accountId: String): PendingExternalOperation?
+    suspend fun getActivePendingOperationForAccount(accountId: String, username: String? = null): PendingExternalOperation? =
+        getPendingOperationByAccountId(accountId)
     suspend fun getAllPendingOperations(): List<PendingExternalOperation>
     suspend fun getUnresolvedPendingOperations(): List<PendingExternalOperation>
     suspend fun markPendingOperationFailed(businessTransactionId: String, error: String)

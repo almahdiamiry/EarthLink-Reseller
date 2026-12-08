@@ -393,22 +393,21 @@ class EarthlinkSasGatewayAdapter(
                     }
                 } else {
                     try {
-                        val search = delegate.searchUsers(query = targetIdentifier, startIndex = 0, rowCount = 10)
+                        val search = delegate.searchUsers(query = targetIdentifier, startIndex = 0, rowCount = SUBSCRIBER_LOOKUP_WINDOW)
                         val match = search.itemsList?.any { it.userID.equals(targetIdentifier, ignoreCase = true) } == true
                         if (match) {
                             SasVerificationOutcome.VERIFIED_SUCCESS
                         } else {
                             val available = try {
                                 delegate.checkUsernameAvailable(targetIdentifier)
-                            } catch (_: Throwable) {
+                            } catch (e: Throwable) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
                                 null
                             }
-                            if (available == false) {
-                                SasVerificationOutcome.VERIFIED_SUCCESS
-                            } else if (available == true) {
-                                SasVerificationOutcome.VERIFIED_FAILURE
-                            } else {
-                                SasVerificationOutcome.VERIFIED_FAILURE
+                            when (available) {
+                                false -> SasVerificationOutcome.VERIFIED_SUCCESS
+                                true -> SasVerificationOutcome.VERIFIED_FAILURE
+                                null -> SasVerificationOutcome.INCONCLUSIVE
                             }
                         }
                     } catch (_: Throwable) {
@@ -425,7 +424,7 @@ class EarthlinkSasGatewayAdapter(
                     val detail = if (userIndex != null) {
                         delegate.getUserDetail(userIndex)
                     } else {
-                        val search = delegate.searchUsers(query = targetIdentifier, startIndex = 0, rowCount = 10)
+                        val search = delegate.searchUsers(query = targetIdentifier, startIndex = 0, rowCount = SUBSCRIBER_LOOKUP_WINDOW)
                         val item = search.itemsList?.find { it.userID.equals(targetIdentifier, ignoreCase = true) }
                             ?: return SasVerificationOutcome.VERIFIED_FAILURE
                         delegate.getUserDetail(item.userIndex)
@@ -462,7 +461,7 @@ class EarthlinkSasGatewayAdapter(
                     val detail = if (userIndex != null) {
                         delegate.getUserDetail(userIndex)
                     } else {
-                        val search = delegate.searchUsers(query = targetIdentifier, startIndex = 0, rowCount = 10)
+                        val search = delegate.searchUsers(query = targetIdentifier, startIndex = 0, rowCount = SUBSCRIBER_LOOKUP_WINDOW)
                         val item = search.itemsList?.find { it.userID.equals(targetIdentifier, ignoreCase = true) }
                             ?: return SasVerificationOutcome.VERIFIED_FAILURE
                         delegate.getUserDetail(item.userIndex)
@@ -491,7 +490,7 @@ class EarthlinkSasGatewayAdapter(
                     val detail = if (userIndex != null) {
                         delegate.getUserDetail(userIndex)
                     } else {
-                        val search = delegate.searchUsers(query = targetIdentifier, startIndex = 0, rowCount = 10)
+                        val search = delegate.searchUsers(query = targetIdentifier, startIndex = 0, rowCount = SUBSCRIBER_LOOKUP_WINDOW)
                         val item = search.itemsList?.find { it.userID.equals(targetIdentifier, ignoreCase = true) }
                             ?: return SasVerificationOutcome.VERIFIED_FAILURE
                         delegate.getUserDetail(item.userIndex)

@@ -17,7 +17,7 @@ import kotlin.math.abs
  */
 object MoneyParser {
 
-    private val NON_NUMERIC_REGEX = Regex("[^0-9.-eE]")
+    private val NON_NUMERIC_REGEX = Regex("[^0-9.eE-]")
 
     /**
      * Extracts a numeric amount from JSON objects using a list of potential keys.

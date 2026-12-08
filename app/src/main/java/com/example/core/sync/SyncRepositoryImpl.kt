@@ -53,7 +53,8 @@ class SyncRepositoryImpl(
     private val ledgerDao: LocalLedgerEntryDao,
     private val batchDao: ImportBatchDao,
     private val metadataDao: SyncMetadataDao,
-    private val auditDao: AuditLogDao
+    private val auditDao: AuditLogDao,
+    private val prefManager: PreferenceManager = PreferenceManager(context)
 ) : SyncRepository {
 
     private val moshi = com.squareup.moshi.Moshi.Builder().build()
@@ -78,7 +79,6 @@ class SyncRepositoryImpl(
         this.auth = mockAuth
         this.firestore = mockFirestore
     }
-    private val prefManager = PreferenceManager(context)
     val remoteSyncCoordinator = RemoteSyncCoordinator(
         appDatabase = appDatabase,
         accountDao = accountDao,

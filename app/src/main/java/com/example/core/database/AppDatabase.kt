@@ -156,6 +156,14 @@ interface LocalAccountDao {
     """)
     suspend fun getAccountIdsWithActiveInFlightOperations(accountIds: List<String>): List<String>
 
+    @Query("""
+        SELECT DISTINCT LOWER(accountId)
+        FROM pending_external_operations
+        WHERE status IN ('PENDING', 'DISPATCHING', 'RESOLVING')
+          AND LOWER(accountId) IN (:normalizedIdentifiers)
+    """)
+    suspend fun getActiveInFlightNormalizedIdentifiers(normalizedIdentifiers: List<String>): List<String>
+
     @Query("SELECT id FROM local_accounts WHERE id IN (:accountIds) AND operationProvider = :targetProvider")
     suspend fun getAccountIdsAlreadyOnProvider(accountIds: List<String>, targetProvider: String): List<String>
 
@@ -483,6 +491,14 @@ interface PendingExternalOperationDao {
 
     @Query("SELECT * FROM pending_external_operations WHERE accountId = :accountId AND status IN ('PENDING', 'DISPATCHING', 'RESOLVING') LIMIT 1")
     suspend fun getActiveByAccountId(accountId: String): PendingExternalOperation?
+
+    @Query("""
+        SELECT * FROM pending_external_operations
+        WHERE status IN ('PENDING', 'DISPATCHING', 'RESOLVING')
+          AND LOWER(accountId) IN (:normalizedIdentifiers)
+        LIMIT 1
+    """)
+    suspend fun getActiveByAnyIdentifier(normalizedIdentifiers: List<String>): PendingExternalOperation?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(operation: PendingExternalOperation): Long

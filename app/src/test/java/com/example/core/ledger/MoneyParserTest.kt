@@ -111,4 +111,22 @@ class MoneyParserTest {
         assertEquals("1,000,000", MoneyParser.formatIqdForDisplay(1000000.0))
         assertEquals("1,234.50", MoneyParser.formatIqdForDisplay(1234.50))
     }
+
+    /**
+     * Claim: MoneyParser.parseAmount preserves leading minus signs on string-encoded amounts
+     *        and strips non-numeric currency text (e.g. "IQD", commas).
+     * Seam: JVM/Robolectric unit test on MoneyParser.parseAmount.
+     * Independent Oracle: "-15" -> -15.0; "15,000 IQD" -> 15000.0; "-20,000 IQD" -> -20000.0.
+     */
+    @Test
+    fun testParseAmount_preservesNegativeSignAndStripsCurrencyText() {
+        val json = JSONObject().apply {
+            put("negStr", "-15")
+            put("iqdStr", "15,000 IQD")
+            put("negIqdStr", "-20,000 IQD")
+        }
+        assertEquals(-15.0, MoneyParser.parseAmount(json, keys = listOf("negStr"))!!, 0.001)
+        assertEquals(15000.0, MoneyParser.parseAmount(json, keys = listOf("iqdStr"))!!, 0.001)
+        assertEquals(-20000.0, MoneyParser.parseAmount(json, keys = listOf("negIqdStr"))!!, 0.001)
+    }
 }

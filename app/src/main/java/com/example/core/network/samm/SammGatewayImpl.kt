@@ -553,7 +553,8 @@ override suspend fun extendSubscriberByDays(
                     val items = response.body()?.items.orEmpty()
                     val found = items.any { it.username.equals(targetIdentifier, ignoreCase = true) }
                     if (found) SasVerificationOutcome.VERIFIED_SUCCESS else SasVerificationOutcome.VERIFIED_FAILURE
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     SasVerificationOutcome.INCONCLUSIVE
                 }
             }

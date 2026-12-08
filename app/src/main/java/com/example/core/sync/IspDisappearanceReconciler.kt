@@ -281,12 +281,24 @@ object IspDisappearanceReconciler {
             val targetAccounts = allAccounts.filter { it.operationProvider == loggedOutProvider }
             if (targetAccounts.isEmpty()) return@withTransaction
 
-            val pendingAccountIds = accountDao.getAccountIdsWithActiveInFlightOperations(targetAccounts.map { it.id }).toSet()
+            val activePendingIdentifiers = HashSet<String>()
+            for (chunk in targetAccounts.chunked(450)) {
+                val identifiers = chunk.flatMap { acc ->
+                    listOfNotNull(
+                        acc.id.trim().takeIf { it.isNotEmpty() }?.lowercase(),
+                        acc.earthlinkUsername?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+                    )
+                }.distinct()
+                if (identifiers.isNotEmpty()) {
+                    activePendingIdentifiers.addAll(accountDao.getActiveInFlightNormalizedIdentifiers(identifiers))
+                }
+            }
             val now = System.currentTimeMillis()
 
             for (acc in targetAccounts) {
                 val username = acc.earthlinkUsername?.trim()
-                val hasPending = pendingAccountIds.contains(acc.id)
+                val hasPending = activePendingIdentifiers.contains(acc.id.trim().lowercase()) ||
+                    (!username.isNullOrBlank() && activePendingIdentifiers.contains(username.lowercase()))
                 val hasDebt = acc.debtIqd > 0.0 || acc.advanceIqd > 0.0
                 val hasLedger = database.localLedgerEntryDao().getByAccountIdOneShot(acc.id, limit = 1).isNotEmpty()
 

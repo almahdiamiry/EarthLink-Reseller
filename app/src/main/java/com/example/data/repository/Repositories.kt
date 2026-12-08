@@ -610,6 +610,17 @@ class EarthlinkGatewayImpl(private val apiService: EarthlinkApiService, private 
             val id = first["customerId"] ?: first["CustomerId"] ?: first["id"] ?: first["ID"]
             if (id != null) return id.toString()
         }
+        if (value is Number) {
+            val d = value.toDouble()
+            return if (!d.isNaN() && !d.isInfinite() && d % 1.0 == 0.0) {
+                value.toLong().toString()
+            } else {
+                value.toString()
+            }
+        }
+        if (value is String) {
+            return value.trim().takeIf { it.isNotEmpty() }
+        }
         return null
 
 
@@ -727,7 +738,10 @@ class EarthlinkGatewayImpl(private val apiService: EarthlinkApiService, private 
             customerIdStr = extractCustomerIdFromLookup(custResult)
         }
         val customerId = customerIdStr?.toDoubleOrNull()?.toInt() ?: customerIdStr?.toIntOrNull()
-            ?: throw IllegalStateException("CUSTOMER_ID_REQUIRED: Unable to resolve customer identity for phone $phone")
+            ?: throw EarthlinkBusinessException(
+                statusCode = 400,
+                errorMessage = "CUSTOMER_ID_REQUIRED: Unable to resolve customer identity for phone $phone"
+            )
 
         val userPass = "Pass_${(100000..999999).random()}"
         val affiliateIndex = 1
@@ -1180,7 +1194,7 @@ class LocalAccountRepositoryImpl(
         }
 
         return database.withTransaction {
-            val chunkSize = 900
+            val chunkSize = 450
             val chunks = eligibleAccountIds.chunked(chunkSize)
 
             val activeInFlightIds = mutableSetOf<String>()
@@ -1188,8 +1202,25 @@ class LocalAccountRepositoryImpl(
             var updatedCount = 0
 
             for (chunk in chunks) {
+                val chunkAccounts = accountDao.getAccountsByIds(chunk)
+                val normalizedIdentifiers = chunkAccounts.flatMap { acc ->
+                    listOfNotNull(
+                        acc.id.trim().takeIf { it.isNotEmpty() }?.lowercase(),
+                        acc.earthlinkUsername?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+                    )
+                }.distinct()
+
                 // 1. RE-CHECK active in-flight operations inside transaction (TOCTOU guard)
-                val inFlight = accountDao.getAccountIdsWithActiveInFlightOperations(chunk)
+                // Match against both LocalAccount.id (UUID) and earthlinkUsername (production pending ops store username).
+                val activeIdentifiers = if (normalizedIdentifiers.isEmpty()) {
+                    emptySet()
+                } else {
+                    accountDao.getActiveInFlightNormalizedIdentifiers(normalizedIdentifiers).toSet()
+                }
+                val inFlight = chunkAccounts.filter { acc ->
+                    acc.id.trim().lowercase() in activeIdentifiers ||
+                        (!acc.earthlinkUsername.isNullOrBlank() && acc.earthlinkUsername.trim().lowercase() in activeIdentifiers)
+                }.map { it.id }
                 activeInFlightIds.addAll(inFlight)
 
                 // 2. Identify accounts already on target provider
@@ -1529,7 +1560,16 @@ class LocalLedgerRepositoryImpl(
     }
 
     override suspend fun getPendingOperationByAccountId(accountId: String): PendingExternalOperation? {
-        return pendingDao.getPendingByAccountId(accountId)
+        return pendingDao.getActiveByAccountId(accountId)
+    }
+
+    override suspend fun getActivePendingOperationForAccount(accountId: String, username: String?): PendingExternalOperation? {
+        val identifiers = listOfNotNull(
+            accountId.trim().takeIf { it.isNotEmpty() }?.lowercase(),
+            username?.trim()?.takeIf { it.isNotEmpty() }?.lowercase()
+        ).distinct()
+        if (identifiers.isEmpty()) return null
+        return pendingDao.getActiveByAnyIdentifier(identifiers)
     }
 
     override suspend fun claimDispatchAuthorization(businessTransactionId: String): Boolean {
@@ -1545,6 +1585,9 @@ class LocalLedgerRepositoryImpl(
         if (orphaned.isEmpty()) return
 
         for (op in orphaned) {
+            if (op.operationProvider != com.example.core.model.SasProviders.EARTHLINK) {
+                continue
+            }
             try {
                 // Previous-process in-flight state is reset to recovery-blocked PENDING.
                 // Operations already in PENDING require no status reset.
@@ -2725,6 +2768,10 @@ class LocalLedgerRepositoryImpl(
 
         for (op in unresolved) {
             if (graceWindowMs > 0 && (now - op.createdAt < graceWindowMs)) {
+                continue
+            }
+            if (op.operationProvider == com.example.core.model.SasProviders.EARTHLINK) {
+                // EARTHLINK operations must exclusively use EarthlinkGateway 4-tuple statement verification.
                 continue
             }
 
