@@ -831,6 +831,39 @@ open class PreferenceManager(private val context: Context) {
     }
 
     /**
+     * Drops all session-scoped provider secrets and resets settings-sync state when signing out
+     * or switching Firebase identities. Does NOT mark local settings mutations or SAMM clear tombstones,
+     * so a subsequent sign-in cleanly restores cloud settings without deleting another user's config.
+     */
+    fun clearSessionScopedSecretsForAccountSwitch(clearAuthSession: Boolean = false) {
+        val editor = prefs.edit()
+            .remove(KEY_ISP_ADMIN_USERNAME)
+            .remove(KEY_ISP_ADMIN_PASSWORD)
+            .remove(KEY_ISP_CREDENTIAL_OWNER)
+            .remove(KEY_DEPOSIT_PASSWORD)
+            .remove(KEY_EARTHLINK_API_TOKEN)
+            .remove(KEY_SAMM_BASE_URL)
+            .remove(KEY_SAMM_API_TOKEN)
+            .remove(KEY_SAMM_AGENT_ID)
+            .remove(KEY_SAMM_AGENT_USERNAME)
+            .remove(KEY_SAMM_AGENT_RESELLER_ID)
+            .remove(KEY_SETTINGS_HAS_LOCAL_MUTATION)
+            .remove(KEY_SETTINGS_LOCAL_MUTATED_AT)
+            .remove(KEY_SETTINGS_SYNCED_TIMESTAMP)
+            .remove(KEY_SAMM_CLEAR_PENDING_FOR_SYNC)
+            .remove(KEY_LAST_SELECTED_LOGIN_PROVIDER)
+        if (clearAuthSession) {
+            editor.remove(KEY_TOKEN)
+                .remove(KEY_USERNAME)
+                .remove(KEY_PASSWORD)
+        }
+        editor.apply()
+        _demoModeFlow.value = false
+        _sammConfigVersionFlow.value += 1
+        refreshProviderAccessState()
+    }
+
+    /**
      * The session token under which the resident ISP admin credentials were established.
      *
      * Binding the credentials to an owner is what makes them safe across an identity switch:
@@ -887,7 +920,12 @@ open class PreferenceManager(private val context: Context) {
     }
 
     fun saveIspAdminUsername(username: String, fromRemote: Boolean = false) {
-        prefs.edit().putString(KEY_ISP_ADMIN_USERNAME, username).apply()
+        val previous = getIspAdminUsername()
+        val editor = prefs.edit().putString(KEY_ISP_ADMIN_USERNAME, username)
+        if (previous != username) {
+            editor.remove(KEY_EARTHLINK_API_TOKEN)
+        }
+        editor.apply()
         markIspCredentialOwner()
         if (!fromRemote) recordSettingsLocalMutation()
         refreshProviderAccessState()
@@ -898,7 +936,12 @@ open class PreferenceManager(private val context: Context) {
     }
 
     fun saveIspAdminPassword(password: String, fromRemote: Boolean = false) {
-        prefs.edit().putString(KEY_ISP_ADMIN_PASSWORD, password).apply()
+        val previous = getIspAdminPassword()
+        val editor = prefs.edit().putString(KEY_ISP_ADMIN_PASSWORD, password)
+        if (previous != password) {
+            editor.remove(KEY_EARTHLINK_API_TOKEN)
+        }
+        editor.apply()
         markIspCredentialOwner()
         if (!fromRemote) recordSettingsLocalMutation()
         refreshProviderAccessState()
@@ -1094,7 +1137,8 @@ open class PreferenceManager(private val context: Context) {
     }
 
     fun clearCredentials() {
-        // Clear all operator authentication, deposit, and admin credentials, preserving local settings (language, database encryption passphrase, custom pricing).
+        // Clear all operator authentication, deposit, and admin credentials, plus settings-sync
+        // metadata so a later login cleanly restores cloud settings without leaking tombstones.
         prefs.edit()
             .remove(KEY_TOKEN)
             .remove(KEY_USERNAME)
@@ -1102,12 +1146,18 @@ open class PreferenceManager(private val context: Context) {
             .remove(KEY_DEPOSIT_PASSWORD)
             .remove(KEY_ISP_ADMIN_USERNAME)
             .remove(KEY_ISP_ADMIN_PASSWORD)
+            .remove(KEY_ISP_CREDENTIAL_OWNER)
             .remove(KEY_EARTHLINK_API_TOKEN)
             .remove(KEY_SAMM_BASE_URL)
             .remove(KEY_SAMM_API_TOKEN)
             .remove(KEY_SAMM_AGENT_ID)
             .remove(KEY_SAMM_AGENT_USERNAME)
             .remove(KEY_SAMM_AGENT_RESELLER_ID)
+            .remove(KEY_SETTINGS_HAS_LOCAL_MUTATION)
+            .remove(KEY_SETTINGS_LOCAL_MUTATED_AT)
+            .remove(KEY_SETTINGS_SYNCED_TIMESTAMP)
+            .remove(KEY_SAMM_CLEAR_PENDING_FOR_SYNC)
+            .remove(KEY_LAST_SELECTED_LOGIN_PROVIDER)
             .apply()
         _demoModeFlow.value = false
         _sammConfigVersionFlow.value += 1

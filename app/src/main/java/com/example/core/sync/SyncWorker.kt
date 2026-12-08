@@ -10,9 +10,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val app = applicationContext as? EarthlinkApp
             ?: return Result.failure()
 
-        val token = app.preferenceManager.getAuthToken()
-        if (token.isNullOrEmpty()) {
-            android.util.Log.w("SyncWorker", "No auth token in active session. Aborting background sync execution.")
+        if (!app.preferenceManager.isAnyProviderConfigured()) {
+            android.util.Log.w("SyncWorker", "No provider configured in active session. Aborting background sync execution.")
             return Result.failure()
         }
 

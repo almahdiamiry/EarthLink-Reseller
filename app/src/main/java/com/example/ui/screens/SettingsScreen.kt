@@ -315,7 +315,10 @@ fun SettingsScreen(
                     SettingsCardGroup {
                         SammSettingsSection(
                             prefs = prefs,
-                            currentLang = currentLang
+                            currentLang = currentLang,
+                            onClearSamm = {
+                                authViewModel.clearProviderCredentials(com.example.core.model.SasProviders.ALAMIRY)
+                            }
                         )
                     }
                 }

@@ -168,7 +168,10 @@ class EarthlinkGatewayImpl(private val apiService: EarthlinkApiService, private 
             )
         } else {
             val msg = response.responseMessage ?: response.errorString ?: "Earthlink rejected this action."
-            if (response.statusCode == 401 || msg.contains("Unauthorized", ignoreCase = true) || msg.contains("expired", ignoreCase = true)) {
+            val isTokenExpiryMsg = msg.contains("token expired", ignoreCase = true) ||
+                msg.contains("session expired", ignoreCase = true) ||
+                msg.contains("expired token", ignoreCase = true)
+            if (response.statusCode == 401 || msg.contains("Unauthorized", ignoreCase = true) || isTokenExpiryMsg) {
                 val isGoogle = prefs.getAuthToken()?.startsWith("google_oauth_session_") == true
                 if (isGoogle) {
                     prefs.saveEarthlinkApiToken(null)

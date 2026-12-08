@@ -137,7 +137,8 @@ object SammConnectionEvaluator {
 fun SammSettingsSection(
     prefs: PreferenceManager,
     currentLang: String = "ar",
-    onTestConnectionOverride: (suspend (String, String) -> SammConnectionStatus)? = null
+    onTestConnectionOverride: (suspend (String, String) -> SammConnectionStatus)? = null,
+    onClearSamm: (() -> Unit)? = null
 ) {
     val isAr = currentLang == "ar"
     val scope = rememberCoroutineScope()
@@ -291,7 +292,11 @@ fun SammSettingsSection(
                 // Clear Credentials Button
                 OutlinedButton(
                     onClick = {
-                        prefs.clearSammCredentials()
+                        if (onClearSamm != null) {
+                            onClearSamm()
+                        } else {
+                            prefs.clearSammCredentials()
+                        }
                         baseUrlText = ""
                         apiTokenText = ""
                         isConfigured = false

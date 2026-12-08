@@ -1736,10 +1736,11 @@ class SyncRepositoryImpl(
                         // prefs to blank, which the blank-skip rules here cannot express upstream.
                         // A pending clear flag (set by clearSammCredentials) emits explicit deletions
                         // so other devices disconnect instead of resurrecting the old token.
-                        if (prefManager.isSammClearPendingForSync() && localSammUrl.isBlank() && localSammToken.isBlank()) {
+                        val shouldMarkSammClearUploaded =
+                            prefManager.isSammClearPendingForSync() && localSammUrl.isBlank() && localSammToken.isBlank()
+                        if (shouldMarkSammClearUploaded) {
                             updates["sammBaseUrl"] = com.google.firebase.firestore.FieldValue.delete()
                             updates["encSammToken"] = com.google.firebase.firestore.FieldValue.delete()
-                            prefManager.markSammClearUploaded()
                         }
 
                         if (updates.isNotEmpty()) {
@@ -1759,6 +1760,9 @@ class SyncRepositoryImpl(
                             val newRemoteUpdatedAt = RemoteSyncCursor.parseRemoteTimestamp(updatedSnapshot.get("updatedAt")) ?: 0L
                             if (newRemoteUpdatedAt > 0L) {
                                 prefManager.saveSettingsLastSyncedTimestamp(newRemoteUpdatedAt)
+                            }
+                            if (shouldMarkSammClearUploaded) {
+                                prefManager.markSammClearUploaded()
                             }
                             prefManager.clearSettingsLocalMutation()
                             Log.i("FirebaseSync", "syncUserSettings: Uploaded newer local settings to remote Firestore (newRemoteUpdatedAt=$newRemoteUpdatedAt).")
@@ -1795,13 +1799,7 @@ class SyncRepositoryImpl(
                     }
                 }
                 try {
-                    prefManager.saveUsername("")
-                    prefManager.savePassword("")
-                    prefManager.saveDepositPassword("")
-                    prefManager.saveIspAdminUsername("")
-                    prefManager.saveIspAdminPassword("")
-                    prefManager.saveAuthToken("")
-                    prefManager.saveEarthlinkApiToken(null)
+                    prefManager.clearSessionScopedSecretsForAccountSwitch(clearAuthSession = true)
                 } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e;
                     Log.e("FirebaseSync", "Failed to clear ISP credentials on sign out", e)
                 }

@@ -159,6 +159,8 @@ class AuthViewModel(
                 localAccountRepo?.handleProviderLogout(SasProviders.ALAMIRY)
             } finally {
                 prefs.clearSammCredentials()
+                _sammApiToken.value = ""
+                _sammBaseUrl.value = ""
                 _isLoading.value = false
                 onSuccess()
             }
@@ -221,6 +223,8 @@ class AuthViewModel(
                 )
                 prefs.clearAuthToken()
                 _password.value = ""
+                _sammApiToken.value = ""
+                _sammBaseUrl.value = ""
                 onSuccess()
             } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e;
                 Log.e("AuthViewModel", "Failed to sign out from SyncRepository", e)
@@ -252,6 +256,8 @@ class AuthViewModel(
             }
             SasProviders.ALAMIRY -> {
                 prefs.clearSammCredentials()
+                _sammApiToken.value = ""
+                _sammBaseUrl.value = ""
                 viewModelScope.launch {
                     try {
                         localAccountRepo?.handleProviderLogout(SasProviders.ALAMIRY)
@@ -273,6 +279,8 @@ class AuthViewModel(
     fun clearAllProviders() {
         prefs.clearCredentials()
         _password.value = ""
+        _sammApiToken.value = ""
+        _sammBaseUrl.value = ""
     }
 
     fun signInWithGoogle(idToken: String, email: String?, onSuccess: () -> Unit) {
@@ -288,7 +296,9 @@ class AuthViewModel(
                     // 401 path clears the session token before the user re-signs, so comparing
                     // against the previous token would miss the switch entirely. TQ-18 item 9.
                     if (prefs.getIspCredentialOwner() != newToken) {
-                        prefs.clearIspAdminCredentials()
+                        prefs.clearSessionScopedSecretsForAccountSwitch(clearAuthSession = false)
+                        _sammApiToken.value = ""
+                        _sammBaseUrl.value = ""
                     }
                     prefs.saveAuthToken(newToken)
                     prefs.saveUsername(email ?: "google_user")
@@ -311,10 +321,19 @@ class AuthViewModel(
     }
 
     fun saveIspAdminCredentials(username: String, password: String) {
-        prefs.saveIspAdminUsername(username.trim())
-        prefs.saveIspAdminPassword(password.trim())
+        val trimmedUser = username.trim()
+        val trimmedPass = password.trim()
+        val changed = prefs.getIspAdminUsername() != trimmedUser || prefs.getIspAdminPassword() != trimmedPass
+        if (changed && prefs.getAuthToken()?.startsWith("google_oauth_session_") != true) {
+            prefs.clearAuthToken()
+        }
+        prefs.saveIspAdminUsername(trimmedUser)
+        prefs.saveIspAdminPassword(trimmedPass)
         syncRepo.triggerSettingsSync(reason = "save_isp_credentials")
         viewModelScope.launch {
+            if (changed) {
+                try { gateway.invalidateBalanceCache() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+            }
             syncRepo.triggerSyncOneShot()
         }
     }

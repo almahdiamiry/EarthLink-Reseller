@@ -231,8 +231,19 @@ class DashboardViewModel(
                             _balance.value = bal
                         } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e;
                             if (e.message?.contains("Session expired") == true) {
-                                android.util.Log.w("DashboardViewModel", "Session expired. Redirecting user to login.")
-                                prefs.clearAuthToken()
+                                val isGoogle = prefs.getAuthToken()?.startsWith("google_oauth_session_") == true
+                                if (prefs.isSammConfigured() || isGoogle) {
+                                    android.util.Log.w("DashboardViewModel", "EarthLink session expired; prompting credential update.")
+                                    prefs.clearAuthToken()
+                                    _error.value = if (prefs.getLanguage() == "ar") {
+                                        "انتهت صلاحية جلسة إيرثلنك أو رُفضت بيانات الدخول. يرجى تحديث بيانات إيرثلنك في الإعدادات."
+                                    } else {
+                                        "EarthLink session expired or credentials rejected. Please update EarthLink credentials in Settings."
+                                    }
+                                } else {
+                                    android.util.Log.w("DashboardViewModel", "Session expired. Clearing EarthLink credentials to redirect to login.")
+                                    prefs.clearEarthlinkCredentials()
+                                }
                             } else {
                                 android.util.Log.e("DashboardViewModel", "Balance fetch failed: ${e.message}")
                                 _error.value = e.message ?: "Failed to refresh balance indicator."
