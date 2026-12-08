@@ -160,6 +160,30 @@ class LocalAccountsViewModel(
         _selectedAccountIds.value = emptySet()
     }
 
+    private var batchJob: kotlinx.coroutines.Job? = null
+
+    fun startBatchProviderAssignment(
+        targetProvider: String,
+        router: com.example.core.network.SasGatewayRouter?
+    ): kotlinx.coroutines.Job? {
+        if (_isLoading.value || batchJob?.isActive == true) return batchJob
+        val job = viewModelScope.launch {
+            try {
+                val gw = router?.getGateway(targetProvider)
+                    ?: throw com.example.core.network.SasBusinessException(null, "Provider is not configured.")
+                val probe: suspend (String) -> com.example.core.network.SasSubscriberPresence? =
+                    { username -> gw.resolveSubscriberPresence(username) }
+                executeBatchProviderAssignment(targetProvider, probe)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = e.message ?: "Provider is not configured."
+            }
+        }
+        batchJob = job
+        return job
+    }
+
     suspend fun executeBatchProviderAssignment(
         targetProvider: String,
         presenceProbe: (suspend (username: String) -> com.example.core.network.SasSubscriberPresence?)? = null
@@ -375,6 +399,27 @@ class LocalAccountsViewModel(
         } finally {
             _isLoading.value = false
         }
+    }
+
+    fun resetSessionState() {
+        ledgerJob?.cancel()
+        batchJob?.cancel()
+        _searchQuery.value = ""
+        _filterDebt.value = false
+        _filterAdvance.value = false
+        _filterNoUsername.value = false
+        _filterCoordinates.value = false
+        _filterProvider.value = null
+        _displayLimit.value = 50
+        _selectedAccountIds.value = emptySet()
+        _batchResult.value = null
+        _batchPresenceProgress.value = null
+        _selectedAccount.value = null
+        _ledgerEntries.value = emptyList()
+        _importPreview.value = null
+        _importResult.value = null
+        _isLoading.value = false
+        _error.value = null
     }
     private val _importResult = kotlinx.coroutines.flow.MutableStateFlow<com.example.core.sync.ImportResult?>(null)
     val importResult = _importResult.asStateFlow()

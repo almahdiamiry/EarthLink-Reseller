@@ -152,6 +152,16 @@ fun OperatorMainScreen(authViewModel: AuthViewModel) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!authViewModel.isLoggedIn.value) {
+                dashboardViewModel.resetSessionState()
+                searchViewModel.resetSessionState()
+                localAccountsViewModel.resetSessionState()
+            }
+        }
+    }
+
     var showCreateSheet by rememberSaveable { mutableStateOf(false) }
 
     if (showCreateSheet) {

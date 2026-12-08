@@ -110,6 +110,7 @@ fun EarthlinkGatewayException.toSasGatewayException(): SasGatewayException = whe
  * Maps general throwables to safe, fail-closed SasGatewayException.
  */
 fun Throwable.toSasGatewayException(): SasGatewayException = when (this) {
+    is kotlinx.coroutines.CancellationException -> throw this
     is SasGatewayException -> this
     is EarthlinkGatewayException -> this.toSasGatewayException()
     is java.net.SocketTimeoutException,

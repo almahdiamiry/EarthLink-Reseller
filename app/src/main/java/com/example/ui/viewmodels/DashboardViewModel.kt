@@ -88,6 +88,16 @@ class DashboardViewModel(
     private val _selectedSort = MutableStateFlow(prefs.getDashboardSortOption())
     val selectedSort = _selectedSort.asStateFlow()
 
+    private val dashboardLoadGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private var dashboardLoadJob: kotlinx.coroutines.Job? = null
+    private var sammSessionsJob: kotlinx.coroutines.Job? = null
+    private var prepaidDaysJob: kotlinx.coroutines.Job? = null
+    private var batchJob: kotlinx.coroutines.Job? = null
+    @Volatile
+    private var lastLoadedProviderState: com.example.core.model.ProviderAccessState? = null
+    @Volatile
+    private var lastLoadedDemoMode: Boolean? = null
+
     fun setDashboardSortOption(sort: String) {
         _selectedSort.value = sort
         prefs.setDashboardSortOption(sort)
@@ -194,9 +204,45 @@ class DashboardViewModel(
         }
     }
 
+    fun refreshIfProviderStateChanged(isDemoOn: Boolean = prefs.getDemoMode()) {
+        val currentProviderState = resolveProviderAccessState()
+        if (lastLoadedProviderState == currentProviderState && lastLoadedDemoMode == isDemoOn) {
+            return
+        }
+        loadDashboardData()
+    }
+
+    fun startBatchProviderAssignment(
+        targetProvider: String,
+        router: com.example.core.network.SasGatewayRouter? = null
+    ): kotlinx.coroutines.Job? {
+        if (_batchIsRunning.value || batchJob?.isActive == true) return batchJob
+        val effectiveRouter = router ?: getEffectiveRouter()
+        val job = viewModelScope.launch {
+            try {
+                val gw = effectiveRouter?.getGateway(targetProvider)
+                    ?: throw com.example.core.network.SasBusinessException(null, "Provider is not configured.")
+                val probe: suspend (String) -> com.example.core.network.SasSubscriberPresence? =
+                    { username -> gw.resolveSubscriberPresence(username) }
+                executeBatchProviderAssignment(targetProvider, probe)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = e.message ?: "Provider is not configured."
+            }
+        }
+        batchJob = job
+        return job
+    }
+
     fun loadDashboardData(): kotlinx.coroutines.Job {
+        dashboardLoadJob?.cancel()
+        sammSessionsJob?.cancel()
+        val loadGen = dashboardLoadGeneration.incrementAndGet()
         val providerState = resolveProviderAccessState()
         val isDemo = prefs.getDemoMode()
+        lastLoadedProviderState = providerState
+        lastLoadedDemoMode = isDemo
 
         if (providerState == com.example.core.model.ProviderAccessState.NONE && !isDemo) {
             _isCredentialsEmpty.value = true
@@ -218,7 +264,7 @@ class DashboardViewModel(
 
         _isCredentialsEmpty.value = false
 
-        return viewModelScope.launch {
+        val job = viewModelScope.launch {
             _isLoading.value = true
             _error.value = null
             
@@ -290,12 +336,14 @@ class DashboardViewModel(
                             }
                         }
 
+                        var resolvedSammGateway: com.example.core.network.SasGateway? = null
                         val sammSubJob = async {
                             if (providerState.hasSamm) {
                                 try {
                                     val effectiveRouter = getEffectiveRouter()
                                     if (effectiveRouter != null) {
                                         val sammGateway = effectiveRouter.getGateway(com.example.core.model.SasProviders.ALAMIRY)
+                                        resolvedSammGateway = sammGateway
                                         val subscribers = sammGateway.searchSubscribers(query = "", page = 1, pageSize = 5000)
                                         val items = subscribers.map { sub ->
                                             val numIndex = sub.subscriberId.toIntOrNull() ?: sub.subscriberId.hashCode()
@@ -321,20 +369,6 @@ class DashboardViewModel(
                                                 android.util.Log.w("DashboardViewModel", "SAMM ISP disappearance reconciliation skipped: snapshot reached 5000 ceiling, may be incomplete")
                                             } else {
                                                 android.util.Log.w("DashboardViewModel", "SAMM ISP disappearance reconciliation skipped: snapshot contains item with blank/invalid userID")
-                                            }
-                                        }
-                                        // Sessions are a second round-trip and never gate the paint: the list shows first (<1s),
-                                        // then live sessions enrich the list in background.
-                                        viewModelScope.launch {
-                                            try {
-                                                val liveSessions = sammGateway.listOnlineSessions()
-                                                if (liveSessions.isNotEmpty()) {
-                                                    _subscribersList.value = com.example.ui.screens.SubscriberDisplayRules
-                                                        .markOnlineWithSessions(_subscribersList.value, liveSessions)
-                                                }
-                                            } catch (e: Exception) {
-                                                if (e is kotlinx.coroutines.CancellationException) throw e
-                                                android.util.Log.w("DashboardViewModel", "SAMM background live sessions fetch failed: ${e.message}")
                                             }
                                         }
                                         items
@@ -443,6 +477,23 @@ class DashboardViewModel(
                             }
                         }
                         _subscribersList.value = combined
+                        // Launch live RADIUS session enrichment only AFTER _subscribersList is published
+                        // and guard with loadGen so a superseded load never overwrites newer state.
+                        val sammGwForSessions = resolvedSammGateway
+                        if (sammGwForSessions != null) {
+                            sammSessionsJob = viewModelScope.launch {
+                                try {
+                                    val liveSessions = sammGwForSessions.listOnlineSessions()
+                                    if (liveSessions.isNotEmpty() && dashboardLoadGeneration.get() == loadGen) {
+                                        _subscribersList.value = com.example.ui.screens.SubscriberDisplayRules
+                                            .markOnlineWithSessions(_subscribersList.value, liveSessions)
+                                    }
+                                } catch (e: Exception) {
+                                    if (e is kotlinx.coroutines.CancellationException) throw e
+                                    android.util.Log.w("DashboardViewModel", "SAMM background live sessions fetch failed: ${e.message}")
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -509,6 +560,8 @@ class DashboardViewModel(
 
             _isLoading.value = false
         }
+        dashboardLoadJob = job
+        return job
     }
 
     fun setPrepaidNeededDays(days: Int) {
@@ -517,19 +570,49 @@ class DashboardViewModel(
         val providerState = resolveProviderAccessState()
         val isDemo = prefs.getDemoMode()
         if (!providerState.hasEarthlink && !isDemo) return
-        viewModelScope.launch {
+        prepaidDaysJob?.cancel()
+        prepaidDaysJob = viewModelScope.launch {
             _isPrepaidLoading.value = true
             try {
                 val needed = gateway.getPrepaidNeeded(days)
-                _prepaidNeeded.value = needed
+                if (_prepaidNeededDays.value == days) {
+                    _prepaidNeeded.value = needed
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                android.util.Log.w("DashboardViewModel", "PrepaidNeeded for days $days failed: ${e.message}", e)
-                _error.value = e.message ?: "Failed to fetch prepaid needed forecast"
+                if (_prepaidNeededDays.value == days) {
+                    android.util.Log.w("DashboardViewModel", "PrepaidNeeded for days $days failed: ${e.message}", e)
+                    _error.value = e.message ?: "Failed to fetch prepaid needed forecast"
+                }
             } finally {
-                _isPrepaidLoading.value = false
+                if (_prepaidNeededDays.value == days) {
+                    _isPrepaidLoading.value = false
+                }
             }
         }
+    }
+
+    fun resetSessionState() {
+        dashboardLoadJob?.cancel()
+        sammSessionsJob?.cancel()
+        prepaidDaysJob?.cancel()
+        batchJob?.cancel()
+        dashboardLoadGeneration.incrementAndGet()
+        lastLoadedProviderState = null
+        lastLoadedDemoMode = null
+        _balance.value = 0.0
+        _prepaidNeeded.value = 0.0
+        _prepaidNeededDays.value = 7
+        _isPrepaidLoading.value = false
+        _testCount.value = null
+        _isLoading.value = false
+        _isCredentialsEmpty.value = false
+        _error.value = null
+        _subscribersList.value = emptyList()
+        _selectedUsernames.value = emptySet()
+        _batchResult.value = null
+        _batchIsRunning.value = false
+        _batchPresenceProgress.value = null
     }
 
     fun clearLocalData(

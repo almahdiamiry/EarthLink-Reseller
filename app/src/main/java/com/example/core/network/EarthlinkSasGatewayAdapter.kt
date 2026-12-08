@@ -124,14 +124,16 @@ class EarthlinkSasGatewayAdapter(
                 packagesCache[p.accountIndex] = p.accountName
             }
             return packagesCache[accountIndex]
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
             return null
         }
     }
 
     override suspend fun listPackages(): List<AccountPackage> = try {
         delegate.getPackages()
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+        if (t is kotlinx.coroutines.CancellationException) throw t
         emptyList()
     }
 
@@ -259,7 +261,8 @@ class EarthlinkSasGatewayAdapter(
                 ip = match.userIP,
                 mac = match.callerMAC
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             null
         }
     }
@@ -268,7 +271,8 @@ class EarthlinkSasGatewayAdapter(
         return try {
             delegate.getBalance()
             true
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
             false
         }
     }
@@ -388,7 +392,8 @@ class EarthlinkSasGatewayAdapter(
                     } catch (e: EarthlinkBusinessException) {
                         if (e.statusCode == 404) SasVerificationOutcome.VERIFIED_FAILURE
                         else SasVerificationOutcome.INCONCLUSIVE
-                    } catch (_: Throwable) {
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
                         SasVerificationOutcome.INCONCLUSIVE
                     }
                 } else {
@@ -410,7 +415,8 @@ class EarthlinkSasGatewayAdapter(
                                 null -> SasVerificationOutcome.INCONCLUSIVE
                             }
                         }
-                    } catch (_: Throwable) {
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
                         SasVerificationOutcome.INCONCLUSIVE
                     }
                 }
@@ -448,7 +454,8 @@ class EarthlinkSasGatewayAdapter(
                 } catch (e: EarthlinkBusinessException) {
                     if (e.statusCode == 404) SasVerificationOutcome.VERIFIED_FAILURE
                     else SasVerificationOutcome.INCONCLUSIVE
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     SasVerificationOutcome.INCONCLUSIVE
                 }
             }
@@ -477,7 +484,8 @@ class EarthlinkSasGatewayAdapter(
                 } catch (e: EarthlinkBusinessException) {
                     if (e.statusCode == 404) SasVerificationOutcome.VERIFIED_FAILURE
                     else SasVerificationOutcome.INCONCLUSIVE
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     SasVerificationOutcome.INCONCLUSIVE
                 }
             }
@@ -506,7 +514,8 @@ class EarthlinkSasGatewayAdapter(
                 } catch (e: EarthlinkBusinessException) {
                     if (e.statusCode == 404) SasVerificationOutcome.VERIFIED_FAILURE
                     else SasVerificationOutcome.INCONCLUSIVE
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     SasVerificationOutcome.INCONCLUSIVE
                 }
             }

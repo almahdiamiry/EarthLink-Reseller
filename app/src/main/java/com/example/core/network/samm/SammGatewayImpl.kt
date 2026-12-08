@@ -95,7 +95,8 @@ class SammGatewayImpl(
                 p.price?.let { planPricesCache[p.id] = it }
             }
             return plansCache[planId]
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             return null
         }
     }
@@ -110,7 +111,8 @@ class SammGatewayImpl(
                 p.price?.let { planPricesCache[p.id] = it }
             }
             planPricesCache[id]
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             null
         }
     }
@@ -126,7 +128,8 @@ class SammGatewayImpl(
                 price = p.price
             )
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
         emptyList()
     }
 
@@ -176,7 +179,8 @@ override suspend fun extendSubscriberByDays(
             val label = settings.firstOrNull { it.key.equals("currency_symbol", ignoreCase = true) }?.value
                 ?: settings.firstOrNull { it.key.equals("currency_code", ignoreCase = true) }?.value
             label?.trim()?.takeIf { it.isNotEmpty() }?.also { currencyLabelCache.set(it) }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             // No settings:read scope, or the endpoint failed. Display simply omits a currency
             // label rather than inventing one.
             null
@@ -324,7 +328,8 @@ override suspend fun extendSubscriberByDays(
         return try {
             val response = apiService.getMe()
             response.isSuccessful
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
             false
         }
     }
@@ -408,7 +413,8 @@ override suspend fun extendSubscriberByDays(
                     ip = session.framedIp
                 )
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             null
         }
     }
@@ -571,7 +577,8 @@ override suspend fun extendSubscriberByDays(
                 }
                 val customerId = targetIdentifier.toIntOrNull() ?: try {
                     findDirectoryRow(targetIdentifier)?.id ?: return SasVerificationOutcome.VERIFIED_FAILURE
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     return SasVerificationOutcome.INCONCLUSIVE
                 }
                 try {
@@ -599,7 +606,8 @@ override suspend fun extendSubscriberByDays(
                             SasVerificationOutcome.VERIFIED_FAILURE
                         }
                     }
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     SasVerificationOutcome.INCONCLUSIVE
                 }
             }
@@ -620,7 +628,8 @@ override suspend fun extendSubscriberByDays(
                     } else {
                         SasVerificationOutcome.VERIFIED_FAILURE
                     }
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     SasVerificationOutcome.INCONCLUSIVE
                 }
             }
@@ -642,7 +651,8 @@ override suspend fun extendSubscriberByDays(
                     } else {
                         SasVerificationOutcome.VERIFIED_FAILURE
                     }
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     SasVerificationOutcome.INCONCLUSIVE
                 }
             }
@@ -652,7 +662,8 @@ override suspend fun extendSubscriberByDays(
             "EXTEND" -> {
                 val customerId = targetIdentifier.toIntOrNull() ?: try {
                     findDirectoryRow(targetIdentifier)?.id ?: return SasVerificationOutcome.VERIFIED_FAILURE
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     return SasVerificationOutcome.INCONCLUSIVE
                 }
                 try {
@@ -664,7 +675,8 @@ override suspend fun extendSubscriberByDays(
                     } else {
                         SasVerificationOutcome.INCONCLUSIVE
                     }
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
                     SasVerificationOutcome.INCONCLUSIVE
                 }
             }

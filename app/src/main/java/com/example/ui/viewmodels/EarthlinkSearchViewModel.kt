@@ -90,6 +90,8 @@ class EarthlinkSearchViewModel(
     private val _packagesByProvider = MutableStateFlow<Map<String, List<AccountPackage>>>(emptyMap())
     val packagesByProvider = _packagesByProvider.asStateFlow()
     private val packageLoadJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    private var detailLoadJob: kotlinx.coroutines.Job? = null
+    private val activeDetailRequestId = java.util.concurrent.atomic.AtomicLong(0L)
 
     private val _packages = MutableStateFlow<List<AccountPackage>>(emptyList())
     val packages = _packages.asStateFlow()
@@ -120,10 +122,34 @@ class EarthlinkSearchViewModel(
     fun clearErrorAndSuccess() { _error.value = null; _actionSuccess.value = null }
 
     fun clearUserDetail() {
+        detailLoadJob?.cancel()
+        activeDetailRequestId.incrementAndGet()
         _error.value = null
         _actionSuccess.value = null
         _selectedUser.value = null
         _isLoading.value = true
+    }
+
+    fun resetSessionState() {
+        detailLoadJob?.cancel()
+        activeDetailRequestId.incrementAndGet()
+        packageLoadJobs.values.forEach { it.cancel() }
+        packageLoadJobs.clear()
+        _selectedProvider.value = prefs.getLastSelectedLoginProvider()?.takeIf { com.example.core.model.SasProviders.isValid(it) }
+            ?: com.example.core.model.SasProviders.EARTHLINK
+        _searchQuery.value = ""
+        _usersList.value = emptyList()
+        _selectedUser.value = null
+        _packagesByProvider.value = emptyMap()
+        _packages.value = emptyList()
+        _isLoading.value = false
+        _isRefreshingDetail.value = false
+        _isActionLoading.value = false
+        _error.value = null
+        _actionSuccess.value = null
+        _costPreview.value = null
+        _revealedUserPass.value = null
+        _revealedAccountPass.value = null
     }
 
     fun hasDepositPassword(): Boolean = !prefs.getDepositPassword().isNullOrBlank()
@@ -381,13 +407,24 @@ class EarthlinkSearchViewModel(
         }
     }
 
-    fun prepareUserDetail(userIndex: Int, externalPartialItem: com.example.core.model.UserListItem? = null) {
+    fun prepareUserDetail(
+        userIndex: Int,
+        externalPartialItem: com.example.core.model.UserListItem? = null,
+        expectedProvider: String? = null
+    ) {
         _error.value = null
         _actionSuccess.value = null
 
-        if (_selectedUser.value?.userIndex == userIndex && _selectedUser.value != null) return
+        val existing = _selectedUser.value
+        val resolvedProvider = expectedProvider ?: externalPartialItem?.originProvider
+        if (existing != null && existing.userIndex == userIndex &&
+            (resolvedProvider == null || existing.originProvider == null || existing.originProvider == resolvedProvider) &&
+            (externalPartialItem == null || existing.userID.equals(externalPartialItem.userID, ignoreCase = true))
+        ) return
 
-        val partialItem = externalPartialItem ?: _usersList.value.find { it.userIndex == userIndex }
+        val partialItem = externalPartialItem ?: _usersList.value.find {
+            it.userIndex == userIndex && (resolvedProvider == null || it.originProvider == null || it.originProvider == resolvedProvider)
+        }
         if (partialItem != null) {
             _selectedUser.value = com.example.core.model.UserDetail(
                 userIndexLower = partialItem.userIndex,
@@ -442,21 +479,24 @@ class EarthlinkSearchViewModel(
         knownUserId: String? = null,
         explicitProvider: String? = null
     ): kotlinx.coroutines.Job {
+        detailLoadJob?.cancel()
+        val requestId = activeDetailRequestId.incrementAndGet()
         val currentProvider = explicitProvider ?: _selectedProvider.value
         val sanitizedUserId = knownUserId?.trim()?.takeIf {
             it.isNotBlank() && !it.equals("null", ignoreCase = true)
         }
-        return viewModelScope.launch {
+        val job = viewModelScope.launch {
             _error.value = null
             
             if (sanitizedUserId != null && _selectedUser.value?.userID?.isNotBlank() == true && 
-                !_selectedUser.value?.userID.equals(sanitizedUserId, ignoreCase = true)
+                (!_selectedUser.value?.userID.equals(sanitizedUserId, ignoreCase = true) ||
+                    (explicitProvider != null && _selectedUser.value?.originProvider != null && _selectedUser.value?.originProvider != explicitProvider))
             ) {
                 _selectedUser.value = null
             }
 
             // Prepare instant optimistic detail if available
-            prepareUserDetail(userIndex)
+            prepareUserDetail(userIndex, expectedProvider = explicitProvider)
 
             var foundLocal: LocalAccount? = null
             // If still null, try finding in local DB via targeted lookup
@@ -509,7 +549,7 @@ class EarthlinkSearchViewModel(
                                 ?.takeIf { it.isHistoryOnlySubscriber }
                         } catch (ex: Exception) { if (ex is kotlinx.coroutines.CancellationException) throw ex; null }
                     }
-                    if (foundLocal != null) {
+                    if (foundLocal != null && activeDetailRequestId.get() == requestId) {
                         _selectedUser.value = com.example.core.model.UserDetail(
                             userIndexLower = userIndex,
                             userIDLower = foundLocal.earthlinkUsername ?: "local_${foundLocal.id}",
@@ -555,7 +595,9 @@ class EarthlinkSearchViewModel(
                 currentUserId != null && !currentUserId.startsWith("local_") && currentUserId.isNotBlank()
             }
             if (hasIspLinkage && !isSyntheticLocal) {
-                _isRefreshingDetail.value = true
+                if (activeDetailRequestId.get() == requestId) {
+                    _isRefreshingDetail.value = true
+                }
                 try {
                     // Which provider owns this account is a property of the local account row, never
                     // of the search/dashboard row the operator happened to tap. That row is
@@ -666,12 +708,16 @@ class EarthlinkSearchViewModel(
                         // The activity-scoped _selectedUser is shared across navigation, so a late
                         // response for an abandoned subscriber would otherwise resurrect it.
                         val stillSelected = _selectedUser.value
-                        if (stillSelected == null || stillSelected.userIndex == userIndex || stillSelected.userID.equals(sub.username, ignoreCase = true)) {
+                        if (activeDetailRequestId.get() == requestId &&
+                            (stillSelected == null || stillSelected.userIndex == userIndex || stillSelected.userID.equals(sub.username, ignoreCase = true))
+                        ) {
                             _selectedUser.value = detail
                         }
-                        // Drop the top progress indicator immediately now that core subscriber info is displayed
-                        _isRefreshingDetail.value = false
-                        _isLoading.value = false
+                        if (activeDetailRequestId.get() == requestId) {
+                            // Drop the top progress indicator immediately now that core subscriber info is displayed
+                            _isRefreshingDetail.value = false
+                            _isLoading.value = false
+                        }
 
                         // Asynchronously enrich online session without blocking the screen
                         if (sessionDeferred != null) {
@@ -687,9 +733,12 @@ class EarthlinkSearchViewModel(
                                             null
                                         }
                                     }
-                                    if (liveSession != null) {
+                                    if (liveSession != null && activeDetailRequestId.get() == requestId) {
                                         val current = _selectedUser.value
-                                        if (current != null && (current.userIndex == userIndex || current.userID.equals(sub.username, ignoreCase = true))) {
+                                        if (current != null &&
+                                            (current.userIndex == userIndex || current.userID.equals(sub.username, ignoreCase = true)) &&
+                                            (current.originProvider == null || current.originProvider == targetProvider)
+                                        ) {
                                             _selectedUser.value = current.copy(
                                                 onlineSessionTimeLower = liveSession.onlineSeconds
                                                     ?.let { com.example.ui.screens.SubscriberDisplayRules.formatOnlineDuration(it) },
@@ -734,7 +783,7 @@ class EarthlinkSearchViewModel(
                                 Log.w("EarthlinkSearchVM", "ISP identity binding skipped: ${e.message}")
                             }
                         }
-                    } else if (!transportFailed) {
+                    } else if (!transportFailed && activeDetailRequestId.get() == requestId) {
                         // The target provider authoritatively holds no live record for this subscriber.
                         // Keep the local container active and display stored local info without destroying the account.
                         val still = _selectedUser.value
@@ -751,18 +800,24 @@ class EarthlinkSearchViewModel(
                         }
                     }
                 } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e;
-                    if (_selectedUser.value == null) {
+                    if (activeDetailRequestId.get() == requestId && _selectedUser.value == null) {
                         _error.value = e.message
                     }
                 } finally {
+                    if (activeDetailRequestId.get() == requestId) {
+                        _isLoading.value = false
+                        _isRefreshingDetail.value = false
+                    }
+                }
+            } else {
+                if (activeDetailRequestId.get() == requestId) {
                     _isLoading.value = false
                     _isRefreshingDetail.value = false
                 }
-            } else {
-                _isLoading.value = false
-                _isRefreshingDetail.value = false
             }
         }
+        detailLoadJob = job
+        return job
     }
 
     fun ensurePackagesLoaded(provider: String, forceRefresh: Boolean = false) {
@@ -1598,38 +1653,29 @@ class EarthlinkSearchViewModel(
                     return@launch
                 }
 
-                var failureReason: String? = null
-                val success = runCatching {
-                    if (accountProvider == com.example.core.model.SasProviders.EARTHLINK) {
-                        // EarthLink renewal is deposit-authorized and lives outside the SAS seam
-                        // (EarthlinkSasGatewayAdapter.renewSubscriber fails closed by contract). It
-                        // also has its own duration, so it takes no day count.
-                        gateway.extendUser(userIndex)
-                    } else {
-                        // SAMM's /renew applies the PLAN's duration (a month) and accepts no day
-                        // count, so it cannot satisfy "give them N days". extendSubscriberByDays
-                        // sets the absolute expiry instead. The username is what identifies the
-                        // subscriber: the account's stored provider id belongs to whichever ISP it
-                        // last used, which is not necessarily this one.
-                        val targetGateway = sasGatewayRouter.getGateway(accountProvider)
-                        targetGateway.extendSubscriberByDays(userId, days).isApplied
-                    }
-                }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) failureReason = e.message }
-                .getOrElse { e ->
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    Log.e("EarthlinkSearchVM", "EXTEND failed: ${e.message}")
-                    false
+                val success = if (accountProvider == com.example.core.model.SasProviders.EARTHLINK) {
+                    // EarthLink renewal is deposit-authorized and lives outside the SAS seam
+                    // (EarthlinkSasGatewayAdapter.renewSubscriber fails closed by contract). It
+                    // also has its own duration, so it takes no day count.
+                    gateway.extendUser(userIndex)
+                } else {
+                    // SAMM's /renew applies the PLAN's duration (a month) and accepts no day
+                    // count, so it cannot satisfy "give them N days". extendSubscriberByDays
+                    // sets the absolute expiry instead. The username is what identifies the
+                    // subscriber: the account's stored provider id belongs to whichever ISP it
+                    // last used, which is not necessarily this one.
+                    val targetGateway = sasGatewayRouter.getGateway(accountProvider)
+                    targetGateway.extendSubscriberByDays(userId, days).isApplied
                 }
                 if (success) {
                     localLedgerRepository.resolvePendingOperationVerifiedSuccess(businessTxId, "[EXTEND]")
                     _actionSuccess.value = "Subscription for $userId extended successfully."
                     audit.logAction("EXTEND_USER", "USER", userId, "Extended subscriber duration")
-                    loadUserDetail(userIndex, _selectedUser.value?.userID)
+                    loadUserDetail(userIndex, _selectedUser.value?.userID ?: userId, explicitProvider = accountProvider)
                 } else {
                     // Surface the real reason. A generic "Extension failed" is undiagnosable in the
                     // field and turns an intermittent provider error into guesswork.
-                    val reason = failureReason?.takeIf { it.isNotBlank() }
-                        ?: "the provider did not confirm the change"
+                    val reason = "the provider did not confirm the change"
                     localLedgerRepository.resolvePendingOperationVerifiedFailure(businessTxId, reason)
                     _error.value = if (prefs.getLanguage() == "ar") {
                         "فشل التمديد: $reason"
@@ -1640,13 +1686,40 @@ class EarthlinkSearchViewModel(
             } catch (e: EarthlinkBusinessException) {
                 localLedgerRepository.resolvePendingOperationVerifiedFailure(businessTxId, e.errorMessage)
                 _error.value = e.errorMessage
+            } catch (e: com.example.core.network.SasBusinessException) {
+                localLedgerRepository.resolvePendingOperationVerifiedFailure(businessTxId, e.errorMessage)
+                _error.value = e.errorMessage
             } catch (e: EarthlinkAuthException) {
+                localLedgerRepository.resolvePendingOperationVerifiedFailure(businessTxId, "Auth failed: ${e.message}")
+                _error.value = "Session expired. Please log in again."
+            } catch (e: com.example.core.network.SasAuthException) {
                 localLedgerRepository.resolvePendingOperationVerifiedFailure(businessTxId, "Auth failed: ${e.message}")
                 _error.value = "Session expired. Please log in again."
             } catch (e: EarthlinkTransportException) {
                 localLedgerRepository.resolvePendingOperationInconclusive(businessTxId, "Transport uncertainty: ${e.message}")
                 _error.value = if (prefs.getLanguage() == "ar") {
                     "فشل الاتصال بالشبكة: تعذر تمديد الاشتراك على خوادم إيرثلنك. تم حفظ العملية للتحقق."
+                } else {
+                    "Network connection uncertain: Extension stored for verification."
+                }
+            } catch (e: com.example.core.network.SasTransportException) {
+                localLedgerRepository.resolvePendingOperationInconclusive(businessTxId, "Transport uncertainty: ${e.message}")
+                _error.value = if (prefs.getLanguage() == "ar") {
+                    "فشل الاتصال بالشبكة: تعذر تمديد الاشتراك. تم حفظ العملية للتحقق."
+                } else {
+                    "Network connection uncertain: Extension stored for verification."
+                }
+            } catch (e: EarthlinkInconclusiveException) {
+                localLedgerRepository.resolvePendingOperationInconclusive(businessTxId, "Inconclusive error: ${e.message}")
+                _error.value = if (prefs.getLanguage() == "ar") {
+                    "فشل الاتصال بالشبكة: تعذر تمديد الاشتراك. تم حفظ العملية للتحقق."
+                } else {
+                    "Network connection uncertain: Extension stored for verification."
+                }
+            } catch (e: com.example.core.network.SasInconclusiveException) {
+                localLedgerRepository.resolvePendingOperationInconclusive(businessTxId, "Inconclusive error: ${e.message}")
+                _error.value = if (prefs.getLanguage() == "ar") {
+                    "فشل الاتصال بالشبكة: تعذر تمديد الاشتراك. تم حفظ العملية للتحقق."
                 } else {
                     "Network connection uncertain: Extension stored for verification."
                 }
@@ -1822,7 +1895,7 @@ class EarthlinkSearchViewModel(
                         userId,
                         "Changed subscriber package/account status to $accountName"
                     )
-                    loadUserDetail(userIndex, _selectedUser.value?.userID)
+                    loadUserDetail(userIndex, _selectedUser.value?.userID ?: userId, explicitProvider = accountProvider)
                 } else {
                     _error.value = "Failed to update package."
                 }
@@ -2036,7 +2109,7 @@ val targetUserId = account?.earthlinkUsername ?: _selectedUser.value?.userID ?: 
                         "Subscriber display name updated successfully."
                     }
                     audit.logAction("UPDATE_DISPLAY_NAME", "USER", userIndex.toString(), "Updated display name to $newName")
-                    loadUserDetail(userIndex, _selectedUser.value?.userID)
+                    loadUserDetail(userIndex, _selectedUser.value?.userID ?: targetUserId, explicitProvider = accountProvider)
                 } else {
                     _error.value = "Failed to update the display name on $accountProvider."
                 }
@@ -2310,23 +2383,31 @@ val targetUserId = account?.earthlinkUsername ?: _selectedUser.value?.userID ?: 
                         try {
                             val refreshed = sammGateway.getSubscriber(userId)
                             if (refreshed != null) {
-                                val numIdx = refreshed.subscriberId.toIntOrNull() ?: refreshed.subscriberId.hashCode()
-                                _selectedUser.value = com.example.core.model.UserDetail(
-                                    userIndexLower = numIdx,
-                                    userIDLower = refreshed.username,
-                                    customerFullNameLower = refreshed.displayName,
-                                    customerNameLower = refreshed.displayName ?: refreshed.username,
-                                    displayNameLower = refreshed.displayName,
-                                    mobileNumberLower = refreshed.phone,
-                                    packageNameLower = refreshed.planName,
-                                    accountIndexLower = refreshed.planId?.toIntOrNull(),
-                                    accountStatusLower = refreshed.status,
-                                    expirationDateLower = refreshed.expiresAt,
-                                    accountExpirationDateLower = refreshed.expiresAt,
-                                    originProvider = com.example.core.model.SasProviders.ALAMIRY
-                                )
+                                val current = _selectedUser.value
+                                if (current == null ||
+                                    (current.userID.equals(refreshed.username, ignoreCase = true) &&
+                                        (current.originProvider == null || current.originProvider == com.example.core.model.SasProviders.ALAMIRY))
+                                ) {
+                                    val numIdx = refreshed.subscriberId.toIntOrNull() ?: refreshed.subscriberId.hashCode()
+                                    _selectedUser.value = com.example.core.model.UserDetail(
+                                        userIndexLower = numIdx,
+                                        userIDLower = refreshed.username,
+                                        customerFullNameLower = refreshed.displayName,
+                                        customerNameLower = refreshed.displayName ?: refreshed.username,
+                                        displayNameLower = refreshed.displayName,
+                                        mobileNumberLower = refreshed.phone,
+                                        packageNameLower = refreshed.planName,
+                                        accountIndexLower = refreshed.planId?.toIntOrNull(),
+                                        accountStatusLower = refreshed.status,
+                                        expirationDateLower = refreshed.expiresAt,
+                                        accountExpirationDateLower = refreshed.expiresAt,
+                                        originProvider = com.example.core.model.SasProviders.ALAMIRY
+                                    )
+                                }
                             }
-                        } catch (_: Exception) {}
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                        }
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         Log.e("EarthlinkSearchVM", "Failed to execute atomic post-call materialization after SAMM renewal", e)

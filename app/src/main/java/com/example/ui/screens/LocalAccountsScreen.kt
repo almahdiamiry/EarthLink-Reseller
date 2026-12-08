@@ -85,7 +85,7 @@ fun LocalAccountsScreen(
     val isAr = currentLang == "ar"
 
     val coroutineScope = rememberCoroutineScope()
-    var pendingBatchTargetProvider by remember { mutableStateOf<String?>(null) }
+    var pendingBatchTargetProvider by rememberSaveable { mutableStateOf<String?>(null) }
     val batchPresenceProgress by viewModel.batchPresenceProgress.collectAsStateWithLifecycle()
 
     val sortLabel = if (isAr) "ترتيب حسب:" else "Sorted by:"
@@ -366,22 +366,10 @@ fun LocalAccountsScreen(
             onConfirm = {
                 val prov = target
                 pendingBatchTargetProvider = null
-                coroutineScope.launch {
-                    try {
-                        val gateway = (context.applicationContext as EarthlinkApp).sasGatewayRouter.getGateway(prov)
-                        val probe: suspend (String) -> com.example.core.network.SasSubscriberPresence? =
-                            { username -> gateway.resolveSubscriberPresence(username) }
-                        viewModel.executeBatchProviderAssignment(prov, probe)
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        android.widget.Toast.makeText(
-                            context,
-                            e.message ?: "Provider is not configured.",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
-                    }
-                }
+                viewModel.startBatchProviderAssignment(
+                    targetProvider = prov,
+                    router = (context.applicationContext as EarthlinkApp).sasGatewayRouter
+                )
             },
             onDismiss = { pendingBatchTargetProvider = null }
         )

@@ -189,8 +189,8 @@ fun DashboardScreen(
     val isDemoOn by prefs.demoModeFlow.collectAsStateWithLifecycle()
     val providerAccessState by prefs.providerAccessStateFlow.collectAsStateWithLifecycle()
 
-    LaunchedEffect(isDemoOn) {
-        viewModel.loadDashboardData()
+    LaunchedEffect(isDemoOn, providerAccessState) {
+        viewModel.refreshIfProviderStateChanged(isDemoOn)
     }
 
     val balance by viewModel.balance.collectAsStateWithLifecycle()
@@ -799,22 +799,7 @@ fun DashboardScreen(
                 onConfirm = {
                     val prov = target
                     pendingBatchTargetProvider = null
-                    batchCoroutineScope.launch {
-                        try {
-                            val gateway = context.sasGatewayRouter.getGateway(prov)
-                            val probe: suspend (String) -> com.example.core.network.SasSubscriberPresence? =
-                                { username -> gateway.resolveSubscriberPresence(username) }
-                            viewModel.executeBatchProviderAssignment(prov, probe)
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            android.widget.Toast.makeText(
-                                context,
-                                e.message ?: "Provider is not configured.",
-                                android.widget.Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
+                    viewModel.startBatchProviderAssignment(prov, context.sasGatewayRouter)
                 },
                 onDismiss = { pendingBatchTargetProvider = null }
             )

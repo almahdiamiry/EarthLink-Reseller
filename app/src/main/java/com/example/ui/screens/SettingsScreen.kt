@@ -134,14 +134,14 @@ fun SettingsScreen(
 
     // Password Protected Backup
     var showBackupPasswordOptionsDialog by rememberSaveable { mutableStateOf(false) }
-    var backupPasswordInput by rememberSaveable { mutableStateOf("") }
+    var backupPasswordInput by remember { mutableStateOf("") }
     var backupPasswordError by rememberSaveable { mutableStateOf<String?>(null) }
     var isBackupOperationExport by rememberSaveable { mutableStateOf(false) }
     var selectedEncryptionModePassword by rememberSaveable { mutableStateOf(false) }
-    var tempBackupPassword by rememberSaveable { mutableStateOf<String?>(null) }
+    var tempBackupPassword by remember { mutableStateOf<String?>(null) }
 
     var showRestorePasswordPromptDialog by rememberSaveable { mutableStateOf(false) }
-    var restorePasswordInput by rememberSaveable { mutableStateOf("") }
+    var restorePasswordInput by remember { mutableStateOf("") }
     var restorePasswordError by rememberSaveable { mutableStateOf<String?>(null) }
     var restoreTargetFile by remember { mutableStateOf<File?>(null) }
 
@@ -169,6 +169,8 @@ fun SettingsScreen(
                 }
                 tempBackupPassword = null
             }
+        } else {
+            tempBackupPassword = null
         }
     }
 
@@ -640,31 +642,30 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        CoroutineScope(Dispatchers.IO).launch {
-                            isRestoringFromLocal = true
+                        if (isRestoringFromLocal) return@Button
+                        isRestoringFromLocal = true
+                        coroutineScope.launch {
                             try {
-                                val restored = BackupManager.restoreBackupZip(localContext, fileInfo, force = true)
-                                withContext(Dispatchers.Main) {
-                                    if (restored) {
-                                        Toast.makeText(localContext, if (currentLang == "ar") "تم استرجاع النسخة بنجاح! جاري إعادة التشغيل..." else "Restored! Restarting...", Toast.LENGTH_LONG).show()
-                                        selectedBackupToRestore = null
-                                        availableLocalBackups = null
-                                        val pm = localContext.packageManager
-                                        val intent = pm.getLaunchIntentForPackage(localContext.packageName)
-                                        if (intent != null) {
-                                            val mainIntent = Intent.makeRestartActivityTask(intent.component)
-                                            localContext.startActivity(mainIntent)
-                                            Runtime.getRuntime().exit(0)
-                                        }
-                                    } else {
-                                        Toast.makeText(localContext, if (currentLang == "ar") "فشل استرجاع النسخة" else "Restore failed", Toast.LENGTH_LONG).show()
+                                val restored = withContext(Dispatchers.IO) {
+                                    BackupManager.restoreBackupZip(localContext, fileInfo, force = true)
+                                }
+                                if (restored) {
+                                    Toast.makeText(localContext, if (currentLang == "ar") "تم استرجاع النسخة بنجاح! جاري إعادة التشغيل..." else "Restored! Restarting...", Toast.LENGTH_LONG).show()
+                                    selectedBackupToRestore = null
+                                    availableLocalBackups = null
+                                    val pm = localContext.packageManager
+                                    val intent = pm.getLaunchIntentForPackage(localContext.packageName)
+                                    if (intent != null) {
+                                        val mainIntent = Intent.makeRestartActivityTask(intent.component)
+                                        localContext.startActivity(mainIntent)
+                                        Runtime.getRuntime().exit(0)
                                     }
+                                } else {
+                                    Toast.makeText(localContext, if (currentLang == "ar") "فشل استرجاع النسخة" else "Restore failed", Toast.LENGTH_LONG).show()
                                 }
                             } catch (e: Exception) {
                                 if (e is kotlinx.coroutines.CancellationException) throw e
-                                withContext(Dispatchers.Main) {
-                                    Toast.makeText(localContext, "Error: ${e.message}", Toast.LENGTH_LONG).show()
-                                }
+                                Toast.makeText(localContext, "Error: ${e.message}", Toast.LENGTH_LONG).show()
                             } finally {
                                 isRestoringFromLocal = false
                             }
@@ -759,6 +760,8 @@ fun SettingsScreen(
                             label = { Text(if (currentLang == "ar") "كلمة مرور النسخة" else "Password") },
                             isError = backupPasswordError != null,
                             singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp)
                         )
@@ -786,28 +789,26 @@ fun SettingsScreen(
                         if (isBackupOperationExport) {
                             exportLocalBackupLauncher.launch("earthlink_backup_${System.currentTimeMillis()}.zip")
                         } else {
-                            CoroutineScope(Dispatchers.IO).launch {
-                                isPerformingLocalBackup = true
+                            if (isPerformingLocalBackup) return@Button
+                            isPerformingLocalBackup = true
+                            val capturedPassword = tempBackupPassword
+                            tempBackupPassword = null
+                            coroutineScope.launch {
                                 try {
-                                    val zipFile = BackupManager.createDailyRollingBackup(localContext, tempBackupPassword)
+                                    val zipFile = withContext(Dispatchers.IO) {
+                                        BackupManager.createDailyRollingBackup(localContext, capturedPassword)
+                                    }
                                     if (zipFile != null && zipFile.exists()) {
                                         prefs.saveLocalLastBackupTime(System.currentTimeMillis())
-                                        withContext(Dispatchers.Main) {
-                                            Toast.makeText(localContext, if (currentLang == "ar") "تم حفظ النسخة الاحتياطية بنجاح!" else "Backup created successfully!", Toast.LENGTH_SHORT).show()
-                                        }
+                                        Toast.makeText(localContext, if (currentLang == "ar") "تم حفظ النسخة الاحتياطية بنجاح!" else "Backup created successfully!", Toast.LENGTH_SHORT).show()
                                     } else {
-                                        withContext(Dispatchers.Main) {
-                                            Toast.makeText(localContext, if (currentLang == "ar") "فشل إنشاء النسخة الاحتياطية" else "Backup failed", Toast.LENGTH_LONG).show()
-                                        }
+                                        Toast.makeText(localContext, if (currentLang == "ar") "فشل إنشاء النسخة الاحتياطية" else "Backup failed", Toast.LENGTH_LONG).show()
                                     }
                                 } catch (e: Exception) {
                                     if (e is kotlinx.coroutines.CancellationException) throw e
-                                    withContext(Dispatchers.Main) {
-                                        Toast.makeText(localContext, "Error: ${e.message}", Toast.LENGTH_LONG).show()
-                                    }
+                                    Toast.makeText(localContext, "Error: ${e.message}", Toast.LENGTH_LONG).show()
                                 } finally {
                                     isPerformingLocalBackup = false
-                                    tempBackupPassword = null
                                 }
                             }
                         }
@@ -855,6 +856,8 @@ fun SettingsScreen(
                         label = { Text(if (currentLang == "ar") "كلمة المرور" else "Password") },
                         isError = restorePasswordError != null,
                         singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
                     )
@@ -871,32 +874,32 @@ fun SettingsScreen(
                             return@Button
                         }
 
-                        CoroutineScope(Dispatchers.IO).launch {
-                            isRestoringFromLocal = true
+                        if (isRestoringFromLocal) return@Button
+                        isRestoringFromLocal = true
+                        val enteredPassword = restorePasswordInput
+                        coroutineScope.launch {
                             try {
-                                val restored = BackupManager.restoreBackupZip(localContext, fileToRestore, force = true, password = restorePasswordInput)
-                                withContext(Dispatchers.Main) {
-                                    if (restored) {
-                                        Toast.makeText(localContext, if (currentLang == "ar") "تم استرجاع النسخة بنجاح! جاري إعادة التشغيل..." else "Restored! Restarting...", Toast.LENGTH_LONG).show()
-                                        showRestorePasswordPromptDialog = false
-                                        restoreTargetFile = null
-                                        availableLocalBackups = null
-                                        val pm = localContext.packageManager
-                                        val intent = pm.getLaunchIntentForPackage(localContext.packageName)
-                                        if (intent != null) {
-                                            val mainIntent = Intent.makeRestartActivityTask(intent.component)
-                                            localContext.startActivity(mainIntent)
-                                            Runtime.getRuntime().exit(0)
-                                        }
-                                    } else {
-                                        restorePasswordError = if (currentLang == "ar") "كلمة مرور خاطئة أو فشل فك التشفير" else "Incorrect password or decryption failed"
+                                val restored = withContext(Dispatchers.IO) {
+                                    BackupManager.restoreBackupZip(localContext, fileToRestore, force = true, password = enteredPassword)
+                                }
+                                if (restored) {
+                                    Toast.makeText(localContext, if (currentLang == "ar") "تم استرجاع النسخة بنجاح! جاري إعادة التشغيل..." else "Restored! Restarting...", Toast.LENGTH_LONG).show()
+                                    showRestorePasswordPromptDialog = false
+                                    restoreTargetFile = null
+                                    availableLocalBackups = null
+                                    val pm = localContext.packageManager
+                                    val intent = pm.getLaunchIntentForPackage(localContext.packageName)
+                                    if (intent != null) {
+                                        val mainIntent = Intent.makeRestartActivityTask(intent.component)
+                                        localContext.startActivity(mainIntent)
+                                        Runtime.getRuntime().exit(0)
                                     }
+                                } else {
+                                    restorePasswordError = if (currentLang == "ar") "كلمة مرور خاطئة أو فشل فك التشفير" else "Incorrect password or decryption failed"
                                 }
                             } catch (e: Exception) {
                                 if (e is kotlinx.coroutines.CancellationException) throw e
-                                withContext(Dispatchers.Main) {
-                                    restorePasswordError = e.message ?: "Decryption error"
-                                }
+                                restorePasswordError = e.message ?: "Decryption error"
                             } finally {
                                 isRestoringFromLocal = false
                             }
