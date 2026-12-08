@@ -342,9 +342,14 @@ fun DashboardScreen(
 
 
             val now = System.currentTimeMillis()
+            val resolveDashboardMatch: (com.example.core.model.UserListItem) -> com.example.core.model.LocalAccount? = { u ->
+                localAccountMatcher.findMatchingByUsername(u.userID, u.originProvider)
+                    ?: localAccountMatcher.findMatching(u)
+                    ?: if (u.isHistoryOnly) localAccountMatcher.findArchivedByUsername(u.userID, u.originProvider) else null
+            }
 
             var list = baseList.filter { user ->
-                val matchingAccount = localAccountMatcher.findMatchingByUsername(user.userID) ?: localAccountMatcher.findMatching(user)
+                val matchingAccount = resolveDashboardMatch(user)
                 // Archived rows with debt/prepaid are never dropped (user decision 2a); they
                 // bucket by their own dates below like every other row. Idle history-only
                 // rows were already excluded above while browsing.
@@ -358,16 +363,19 @@ fun DashboardScreen(
                 val expTimestamp = parseExpirationTimestamp(expStr)
                 val statusClean = user.accountStatus?.trim()?.lowercase(Locale.US) ?: ""
 
-                val isExplicitExpired = statusClean == "expired" || statusClean == "منتهي" || SubscriberDisplayRules.isSuspended(statusClean)
+                val isSuspended = SubscriberDisplayRules.isSuspended(statusClean)
+                val isExplicitExpired = statusClean == "expired" || statusClean == "منتهي"
                 val isDateExpired = expTimestamp != null && expTimestamp < now
                 val isExpired = isExplicitExpired || isDateExpired
 
                 when (selectedStatusFilter) {
                     "الكل" -> true
-                    "فعال" -> !isExpired
-                    "منتهي" -> isExpired
+                    "فعال" -> !isExpired && !isSuspended
+                    "منتهي" -> isExpired && !isSuspended
                     "قريب من الانتهاء" -> {
-                        if (expTimestamp != null) {
+                        if (isSuspended) {
+                            false
+                        } else if (expTimestamp != null) {
                             val diffMs = expTimestamp - now
                             diffMs in 0..(7L * 24 * 60 * 60 * 1000L)
                         } else {
@@ -384,7 +392,7 @@ fun DashboardScreen(
             list = when (selectedSort) {
                 "الاسم" -> list.sortedWith(
                     compareBy<com.example.core.model.UserListItem> { user ->
-                        val matchingAccount = localAccountMatcher.findMatchingByUsername(user.userID) ?: localAccountMatcher.findMatching(user)
+                        val matchingAccount = resolveDashboardMatch(user)
                         val name = user.displayName?.takeIf { it.isNotBlank() }
                             ?: matchingAccount?.displayName?.takeIf { it.isNotBlank() }
                             ?: user.customerName?.takeIf { it.isNotBlank() }
@@ -394,10 +402,10 @@ fun DashboardScreen(
                 )
                 "الدين", "دين المشترك" -> list.sortedWith(
                     compareByDescending<com.example.core.model.UserListItem> { user ->
-                        val matchingAccount = localAccountMatcher.findMatchingByUsername(user.userID) ?: localAccountMatcher.findMatching(user)
+                        val matchingAccount = resolveDashboardMatch(user)
                         matchingAccount?.debtIqd ?: 0.0
                     }.thenBy { user ->
-                        val matchingAccount = localAccountMatcher.findMatchingByUsername(user.userID) ?: localAccountMatcher.findMatching(user)
+                        val matchingAccount = resolveDashboardMatch(user)
                         user.displayName?.takeIf { it.isNotBlank() }
                             ?: matchingAccount?.displayName?.takeIf { it.isNotBlank() }
                             ?: user.customerName?.takeIf { it.isNotBlank() }
@@ -406,7 +414,7 @@ fun DashboardScreen(
                 )
                 "نهاية الاشتراك" -> list.sortedWith(
                     compareBy<com.example.core.model.UserListItem> { user ->
-                        val matchingAccount = localAccountMatcher.findMatchingByUsername(user.userID) ?: localAccountMatcher.findMatching(user)
+                        val matchingAccount = resolveDashboardMatch(user)
                         val expStr = listOfNotNull(
                             user.manualExpirationDate,
                             user.accountExpirationDate,
@@ -415,7 +423,7 @@ fun DashboardScreen(
                         ).firstOrNull { it.isNotBlank() && !it.equals("N/A", ignoreCase = true) && !it.equals("none", ignoreCase = true) }
                         parseExpirationTimestamp(expStr) ?: Long.MAX_VALUE
                     }.thenBy { user ->
-                        val matchingAccount = localAccountMatcher.findMatchingByUsername(user.userID) ?: localAccountMatcher.findMatching(user)
+                        val matchingAccount = resolveDashboardMatch(user)
                         user.displayName?.takeIf { it.isNotBlank() }
                             ?: matchingAccount?.displayName?.takeIf { it.isNotBlank() }
                             ?: user.customerName?.takeIf { it.isNotBlank() }
@@ -424,7 +432,7 @@ fun DashboardScreen(
                 )
                 else -> list.sortedWith(
                     compareBy<com.example.core.model.UserListItem> { user ->
-                        val matchingAccount = localAccountMatcher.findMatchingByUsername(user.userID) ?: localAccountMatcher.findMatching(user)
+                        val matchingAccount = resolveDashboardMatch(user)
                         val expStr = listOfNotNull(
                             user.manualExpirationDate,
                             user.accountExpirationDate,

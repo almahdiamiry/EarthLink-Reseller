@@ -618,7 +618,8 @@ fun formatBytes(bytes: Long?): String {
 }
 
 fun formatUptimeSeconds(seconds: Long?, lang: String = "ar"): String {
-    if (seconds == null || seconds <= 0L) return if (lang == "ar") "أقل من دقيقة" else "< 1 min"
+    if (seconds == null || seconds < 0L) return "—"
+    if (seconds < 60L) return if (lang == "ar") "أقل من دقيقة" else "< 1 min"
     val days = seconds / 86400
     val hours = (seconds % 86400) / 3600
     val minutes = (seconds % 3600) / 60

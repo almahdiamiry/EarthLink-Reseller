@@ -49,9 +49,10 @@ object BackupManager {
         tempPlainDbFile.parentFile?.mkdirs()
         if (tempPlainDbFile.exists()) tempPlainDbFile.delete()
 
+        var diskDb: AppDatabase? = null
         try {
             val liveDb = app?.database ?: AppDatabase.getDatabase(context, passphrase)
-            val diskDb = AppDatabase.getDatabase(context, ByteArray(0), tempPlainDbName)
+            diskDb = AppDatabase.getDatabase(context, ByteArray(0), tempPlainDbName)
             diskDb.openHelper.writableDatabase // Force creation of database file even if no data is written
             
             val batchSize = 1000
@@ -88,12 +89,17 @@ object BackupManager {
             if (outboxList.isNotEmpty()) {
                 diskDb.syncOutboxDao().insertAll(outboxList)
             }
-            diskDb.close()
-            AppDatabase.closeAndRemoveInstance(tempPlainDbName)
         } catch (e: Throwable) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Failed to create plaintext clone of live database: ${e.message}", e)
             throw IllegalStateException("Database clone failed: ${e.message}", e)
+        } finally {
+            try {
+                diskDb?.close()
+            } catch (_: Throwable) {}
+            try {
+                AppDatabase.closeAndRemoveInstance(tempPlainDbName)
+            } catch (_: Throwable) {}
         }
 
         try {

@@ -2993,8 +2993,13 @@ if (showExtendDialog) {
                                 color = Color(0xFF8E8E93),
                                 fontSize = 13.5.sp
                             )
+                            val displayedPrice = matchingAccount?.currentPriceIqd
+                                ?: packagesList.find {
+                                    it.accountIndex == user.accountIndex ||
+                                        (!user.packageName.isNullOrBlank() && it.accountName.equals(user.packageName, ignoreCase = true))
+                                }?.price
                             Text(
-                                text = formatIqd(matchingAccount?.currentPriceIqd ?: 40000.0),
+                                text = displayedPrice?.let { formatIqd(it) } ?: "—",
                                 color = Color.White,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -3249,7 +3254,7 @@ if (showExtendDialog) {
                     // placeholder prices is how a free plan came to read as 40,000 IQD.
                     val displayPackages = packagesByProvider[editPkgProvider].orEmpty()
 
-                    var selectedPkg by remember {
+                    var selectedPkg by remember(displayPackages, user.packageName) {
                         mutableStateOf(
                             displayPackages.find { it.accountName.lowercase() == (user.packageName?.trim()?.lowercase() ?: "") }
                                 ?: displayPackages.firstOrNull()
@@ -3311,6 +3316,7 @@ if (showExtendDialog) {
                         },
                         confirmButton = {
                             Button(
+                                enabled = selectedPkg != null && !isActionLoading,
                                 onClick = {
                                     showEditPackageDialog = false
                                     selectedPkg?.let { pkg ->
@@ -3378,6 +3384,7 @@ if (showExtendDialog) {
                         },
                         confirmButton = {
                             Button(
+                                enabled = !isActionLoading,
                                 onClick = {
                                     focusManager.clearFocus(force = true)
                                     keyboardController?.hide()
@@ -3391,7 +3398,7 @@ if (showExtendDialog) {
                                             displayName = newName,
                                             phone1 = user.mobileNumber,
                                             packageName = user.packageName ?: "Unknown",
-                                            currentPriceIqd = 45000.0,
+                                            currentPriceIqd = 0.0,
                                             operationProvider = currentOpProvider
                                         )
                                         viewModel.updateUserDisplayName(
@@ -3577,7 +3584,7 @@ if (showExtendDialog) {
                                         displayName = displayNameToUse.takeIf { it != "N/A" } ?: (user.customerFullName ?: user.userID),
                                         phone1 = user.mobileNumber,
                                         packageName = user.packageName ?: "Default",
-                                        currentPriceIqd = 40000.0,
+                                        currentPriceIqd = 0.0,
                                         operationProvider = targetProvider,
                                         createdAt = System.currentTimeMillis()
                                     )
@@ -3682,6 +3689,7 @@ if (showExtendDialog) {
                         },
                         confirmButton = {
                             Button(
+                                enabled = !isActionLoading,
                                 onClick = {
                                     focusManager.clearFocus(force = true)
                                     keyboardController?.hide()

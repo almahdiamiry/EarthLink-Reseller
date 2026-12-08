@@ -150,6 +150,7 @@ fun SammSettingsSection(
     var isConfigured by remember { mutableStateOf(prefs.isSammConfigured()) }
     var connectionStatus by remember { mutableStateOf(SammConnectionStatus.IDLE) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
+    var actionFeedbackIsError by remember { mutableStateOf(false) }
     var isTesting by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var showEditForm by rememberSaveable { mutableStateOf(!isConfigured) }
@@ -302,8 +303,10 @@ fun SammSettingsSection(
                         isConfigured = false
                         showEditForm = true
                         connectionStatus = SammConnectionStatus.IDLE
+                        actionFeedbackIsError = false
                         actionFeedback = if (isAr) "تم مسح بيانات البوابة بنجاح" else "Gateway credentials cleared"
                     },
+                    enabled = !isTesting && !isSaving,
                     border = BorderStroke(1.dp, Color(0xFFFF453A).copy(alpha = 0.5f)),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -413,12 +416,14 @@ fun SammSettingsSection(
                         val rawUrl = baseUrlText.trim()
                         val token = apiTokenText.trim()
                         if (rawUrl.isEmpty() || token.isEmpty()) {
+                            actionFeedbackIsError = true
                             actionFeedback = if (isAr) "يرجى إدخال الرابط ورمز الدخول أولاً" else "Please enter Server URL and API Token"
                             return@OutlinedButton
                         }
                         isTesting = true
                         connectionStatus = SammConnectionStatus.TESTING
                         actionFeedback = null
+                        actionFeedbackIsError = false
                         scope.launch {
                             try {
                                 val normalizedUrl = SammUrlNormalizer.normalize(rawUrl)
@@ -454,12 +459,14 @@ fun SammSettingsSection(
                         val rawUrl = baseUrlText.trim()
                         val token = apiTokenText.trim()
                         if (rawUrl.isEmpty() || token.isEmpty()) {
+                            actionFeedbackIsError = true
                             actionFeedback = if (isAr) "يرجى إدخال الرابط ورمز الدخول" else "Please enter Server URL and API Token"
                             return@Button
                         }
 
                         isSaving = true
                         actionFeedback = null
+                        actionFeedbackIsError = false
                         val normalizedUrl = SammUrlNormalizer.normalize(rawUrl)
                         baseUrlText = normalizedUrl
 
@@ -476,12 +483,15 @@ fun SammSettingsSection(
                                     }
                                     isConfigured = true
                                     showEditForm = false
+                                    actionFeedbackIsError = false
                                     actionFeedback = if (isAr) "تم الاتصال وحفظ الإعدادات بنجاح" else "Connected and saved successfully"
                                 } else {
+                                    actionFeedbackIsError = true
                                     actionFeedback = if (isAr) "فشل الاتصال: ${testResult.getMessage(true)}" else "Connection failed: ${testResult.getMessage(false)}"
                                 }
                             } catch (e: Throwable) {
                                 if (e is kotlinx.coroutines.CancellationException) throw e
+                                actionFeedbackIsError = true
                                 actionFeedback = e.message ?: if (isAr) "فشل الاتصال بالخادم" else "Failed to connect to server"
                             } finally {
                                 isSaving = false
@@ -509,9 +519,11 @@ fun SammSettingsSection(
 
         // Action Feedback Banner
         if (actionFeedback != null) {
+            val feedbackColor = if (actionFeedbackIsError) Color(0xFFFF453A) else Color(0xFF30D158)
+            val feedbackIcon = if (actionFeedbackIsError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle
             Surface(
-                color = Color(0xFF30D158).copy(alpha = 0.12f),
-                border = BorderStroke(1.dp, Color(0xFF30D158).copy(alpha = 0.3f)),
+                color = feedbackColor.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, feedbackColor.copy(alpha = 0.3f)),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -521,14 +533,14 @@ fun SammSettingsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CheckCircle,
+                        imageVector = feedbackIcon,
                         contentDescription = null,
-                        tint = Color(0xFF30D158),
+                        tint = feedbackColor,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = actionFeedback!!,
-                        color = Color(0xFF30D158),
+                        color = feedbackColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
                     )

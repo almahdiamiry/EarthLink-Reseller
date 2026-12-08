@@ -264,7 +264,7 @@ fun LoginScreen(viewModel: AuthViewModel) {
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable { viewModel.setSelectedProvider(com.example.core.model.SasProviders.EARTHLINK) }
+                                        .clickable(enabled = !isLoading) { viewModel.setSelectedProvider(com.example.core.model.SasProviders.EARTHLINK) }
                                 ) {
                                     Text(
                                         text = if (currentLang == "ar") "إيرثلنك (EarthLink)" else "EarthLink",
@@ -284,7 +284,7 @@ fun LoginScreen(viewModel: AuthViewModel) {
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable { viewModel.setSelectedProvider(com.example.core.model.SasProviders.ALAMIRY) }
+                                        .clickable(enabled = !isLoading) { viewModel.setSelectedProvider(com.example.core.model.SasProviders.ALAMIRY) }
                                 ) {
                                     Text(
                                         text = if (currentLang == "ar") "سام" else "SAMM",
@@ -387,8 +387,10 @@ fun LoginScreen(viewModel: AuthViewModel) {
                                 ),
                                 keyboardActions = KeyboardActions(
                                     onDone = {
-                                        focusManager.clearFocus()
-                                        viewModel.loginSammWithToken()
+                                        if (!isLoading) {
+                                            focusManager.clearFocus()
+                                            viewModel.loginSammWithToken()
+                                        }
                                     }
                                 ),
                                 shape = RoundedCornerShape(16.dp),
@@ -492,8 +494,10 @@ fun LoginScreen(viewModel: AuthViewModel) {
                                 ),
                                 keyboardActions = KeyboardActions(
                                     onDone = {
-                                        focusManager.clearFocus()
-                                        viewModel.login()
+                                        if (!isLoading) {
+                                            focusManager.clearFocus()
+                                            viewModel.login()
+                                        }
                                     }
                                 ),
                                 shape = RoundedCornerShape(16.dp),

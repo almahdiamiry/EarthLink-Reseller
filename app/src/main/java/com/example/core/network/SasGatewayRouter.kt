@@ -85,8 +85,15 @@ class SasGatewayRouter(
         }
 
         val currentVersion = preferenceManager.sammConfigVersionFlow.value
-        val baseUrl = preferenceManager.getSammBaseUrl()!!
-        val token = preferenceManager.getSammToken()!!
+        val baseUrl = preferenceManager.getSammBaseUrl()
+        val token = preferenceManager.getSammToken()
+        if (baseUrl.isNullOrBlank() || token.isNullOrBlank()) {
+            invalidateSammCache()
+            throw SasBusinessException(
+                statusCode = null,
+                errorMessage = "SAMM provider is not configured. Please configure SAMM host and token in Settings."
+            )
+        }
 
         val cached = cachedSammGateway
         if (cached != null &&

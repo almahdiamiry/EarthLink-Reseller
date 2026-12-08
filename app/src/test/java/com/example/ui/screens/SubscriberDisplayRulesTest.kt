@@ -179,7 +179,13 @@ class SubscriberDisplayRulesTest {
     fun remainingTime_stillParsesTheFormattedExpirationStamp() {
         val formatted = SubscriberDisplayRules.formatSubscriberExpiration("2026-12-01T11:30:45Z")
         assertEquals("2026-12-01 2:30 PM", formatted)
-        val remaining = getRemainingTime(formatted, null, "en", null)
+        val utcFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val futureIso = utcFmt.format(java.util.Date(System.currentTimeMillis() + 10L * 86_400_000L))
+        val futureFormatted = SubscriberDisplayRules.formatSubscriberExpiration(futureIso)
+        assertTrue("Expected formatted h:mm a future stamp", futureFormatted != null)
+        val remaining = getRemainingTime(futureFormatted!!, null, "en", null)
         assertTrue(
             "getRemainingTime must still understand the h:mm a stamp, got '$remaining'",
             remaining.isNotBlank() && !remaining.equals("N/A", ignoreCase = true) &&

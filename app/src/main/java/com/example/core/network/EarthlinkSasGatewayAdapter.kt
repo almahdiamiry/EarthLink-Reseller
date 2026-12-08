@@ -249,9 +249,13 @@ class EarthlinkSasGatewayAdapter(
             val match = sessions.firstOrNull { it.userID.trim().equals(key, ignoreCase = true) }
                 ?: sessions.firstOrNull {
                     val user = it.userID.trim()
-                    val userPrefix = user.substringBefore("@")
-                    val targetPrefix = key.substringBefore("@")
-                    userPrefix.isNotEmpty() && userPrefix.equals(targetPrefix, ignoreCase = true)
+                    if (user.contains("@") && key.contains("@")) {
+                        false
+                    } else {
+                        val userPrefix = user.substringBefore("@")
+                        val targetPrefix = key.substringBefore("@")
+                        userPrefix.isNotEmpty() && userPrefix.equals(targetPrefix, ignoreCase = true)
+                    }
                 } ?: return null
 
             SasSubscriberSession(

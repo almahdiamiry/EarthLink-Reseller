@@ -80,7 +80,7 @@ object DashboardStatusClassifier {
         if (isFreeAdminAccount(user)) return false
         val statusClean = user.accountStatus?.trim()?.lowercase(Locale.US) ?: ""
         if (statusClean in setOf(
-                "suspendedbyagent", "suspended", "expired", "منتهي",
+                "suspendedbyagent", "suspendedbyadmin", "suspended", "expired", "منتهي",
                 "recentlyexpired", "inactive", "disabled", "blocked"
             )
         ) {
@@ -139,7 +139,7 @@ object DashboardStatusClassifier {
                 if (isFreeAdminAccount(user)) return false
                 val statusClean = user.accountStatus?.trim()?.lowercase(Locale.US) ?: ""
                 val isExplicitlyInactive = statusClean in setOf(
-                    "suspendedbyagent", "suspended", "expired", "منتهي",
+                    "suspendedbyagent", "suspendedbyadmin", "suspended", "expired", "منتهي",
                     "recentlyexpired", "inactive", "disabled", "blocked"
                 ) || user.userActive == false || user.userActiveManage == false || user.isBlocked == true
 
