@@ -1060,8 +1060,8 @@ abstract class AppDatabase : RoomDatabase() {
                 }
                 if (passphrase.isNotEmpty()) {
                     try {
-                        net.sqlcipher.database.SQLiteDatabase.loadLibs(context)
-                        builder.openHelperFactory(net.sqlcipher.database.SupportFactory(passphrase, null, false))
+                        System.loadLibrary("sqlcipher")
+                        builder.openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(passphrase, null, false))
                     } catch (e: Throwable) {
                         throw RuntimeException("Failed to load SQLCipher native libraries", e)
                     }

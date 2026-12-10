@@ -7,7 +7,7 @@
 -keep class com.example.core.database.** { *; }
 
 # Keep SQLCipher native JNI bridge classes from being stripped or renamed by R8
--keep class net.sqlcipher.** { *; }
+-keep class net.zetetic.database.** { *; }
 
 # Keep Retrofit/Moshi models for JSON serialization
 -keepattributes *Annotation*
