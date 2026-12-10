@@ -227,7 +227,7 @@ class LocalAccountsViewModel(
         _selectedAccount.value = account
         if (account != null) {
             ledgerJob = viewModelScope.launch {
-                val peerAccounts = localRepo.findActiveAccountsBySubscriberIdentity(account.ispUserIndex, account.earthlinkUsername)
+                val peerAccounts = localRepo.findActiveAccountsBySubscriberIdentity(account.ispUserIndex, account.earthlinkUsername, account.operationProvider)
                 val accountIds = peerAccounts.map { it.id }.toMutableList()
                 if (account.id !in accountIds) {
                     accountIds.add(account.id)

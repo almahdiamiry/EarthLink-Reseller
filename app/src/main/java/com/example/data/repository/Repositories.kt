@@ -1305,16 +1305,21 @@ class LocalAccountRepositoryImpl(
         }
         if (!username.isNullOrBlank()) {
             val byUsername = accountDao.findActiveAccountsByUsername(username)
+            val providerScoped = if (!provider.isNullOrBlank()) {
+                val matchingProvider = byUsername.filter { it.operationProvider == provider }
+                matchingProvider.ifEmpty { byUsername }
+            } else {
+                byUsername
+            }
             if (isSamm) {
                 // SAMM numeric customer IDs are unrelated to EarthLink's stored ispUserIndex;
                 // never discard a migrated subscriber's local container because of an old EarthLink index.
-                val matchingProvider = byUsername.filter { it.operationProvider == com.example.core.model.SasProviders.ALAMIRY }
-                return if (matchingProvider.isNotEmpty()) matchingProvider else byUsername
+                return providerScoped
             }
             return if (userIndex != null && userIndex > 0) {
-                byUsername.filter { it.ispUserIndex == null || it.ispUserIndex == userIndex }
+                providerScoped.filter { it.ispUserIndex == null || it.ispUserIndex == userIndex }
             } else {
-                byUsername
+                providerScoped
             }
         }
         return emptyList()
@@ -1346,9 +1351,15 @@ class LocalAccountRepositoryImpl(
                             val byUsername = candidates.filter {
                                 it.earthlinkUsername != null && it.earthlinkUsername.equals(cleanUser, ignoreCase = true)
                             }
+                            val preferred = if (!provider.isNullOrBlank()) {
+                                val providerMatches = byUsername.filter { it.operationProvider == provider }
+                                providerMatches.ifEmpty { byUsername }
+                            } else {
+                                byUsername
+                            }
                             when {
-                                byUsername.size == 1 -> {
-                                    val only = byUsername.single()
+                                preferred.size == 1 -> {
+                                    val only = preferred.single()
                                     if (only.ispUserIndex == null || only.ispUserIndex == cleanIndex) only else null
                                 }
                                 else -> null
@@ -1359,9 +1370,9 @@ class LocalAccountRepositoryImpl(
                     val byUsername = candidates.filter {
                         it.earthlinkUsername != null && it.earthlinkUsername.equals(cleanUser, ignoreCase = true)
                     }
-                    val preferred = if (isSamm) {
-                        val sammMatches = byUsername.filter { it.operationProvider == com.example.core.model.SasProviders.ALAMIRY }
-                        if (sammMatches.size == 1) sammMatches else byUsername
+                    val preferred = if (!provider.isNullOrBlank()) {
+                        val providerMatches = byUsername.filter { it.operationProvider == provider }
+                        providerMatches.ifEmpty { byUsername }
                     } else {
                         byUsername
                     }

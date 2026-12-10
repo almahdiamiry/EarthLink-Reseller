@@ -1406,7 +1406,7 @@ class EarthlinkSearchViewModel(
                         localAccountRepository.saveAccount(toSave)
                     }
                 } else {
-                    val matches = localAccountRepository.findActiveAccountsBySubscriberIdentity(selectedIndex, userId)
+                    val matches = localAccountRepository.findActiveAccountsBySubscriberIdentity(selectedIndex, userId, com.example.core.model.SasProviders.EARTHLINK)
                     when {
                         matches.size > 1 -> {
                             _error.value = "Multiple local accounts found for subscriber. Operation aborted to prevent ambiguous financial assignment."
@@ -1815,7 +1815,7 @@ class EarthlinkSearchViewModel(
                     )
                     // The status change already succeeded. A failed refresh must not be reported as a
                     // failed suspend, or the operator is told their action did nothing when it did.
-                    runCatching { loadUserDetail(userIndex, userId) }
+                    runCatching { loadUserDetail(userIndex, userId, explicitProvider = accountProvider) }
                 } else {
                     _error.value = "Status update failed."
                 }
@@ -2246,8 +2246,8 @@ val targetUserId = account?.earthlinkUsername ?: _selectedUser.value?.userID ?: 
                 _isActionLoading.value = true
                 _error.value = null
 
-                val authoritativePrice = price ?: account?.currentPriceIqd ?: 40000.0
-                if (!authoritativePrice.isFinite() || authoritativePrice <= 0.0 ||
+                val authoritativePrice = price ?: account?.currentPriceIqd
+                if (authoritativePrice == null || !authoritativePrice.isFinite() || authoritativePrice <= 0.0 ||
                     authoritativePrice % 1.0 != 0.0 || authoritativePrice % 250.0 != 0.0) {
                     _error.value = "Invalid, non-authoritative, or missing package price. Operation aborted."
                     return@launch

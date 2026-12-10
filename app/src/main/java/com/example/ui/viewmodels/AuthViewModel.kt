@@ -324,11 +324,12 @@ class AuthViewModel(
         val trimmedUser = username.trim()
         val trimmedPass = password.trim()
         val changed = prefs.getIspAdminUsername() != trimmedUser || prefs.getIspAdminPassword() != trimmedPass
-        if (changed && prefs.getAuthToken()?.startsWith("google_oauth_session_") != true) {
-            prefs.clearAuthToken()
-        }
+        val isGoogle = prefs.getAuthToken()?.startsWith("google_oauth_session_") == true
         prefs.saveIspAdminUsername(trimmedUser)
         prefs.saveIspAdminPassword(trimmedPass)
+        if (changed && !isGoogle) {
+            prefs.clearAuthToken()
+        }
         syncRepo.triggerSettingsSync(reason = "save_isp_credentials")
         viewModelScope.launch {
             if (changed) {

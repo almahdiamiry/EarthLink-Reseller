@@ -975,7 +975,7 @@ fun UserDetailScreenV2(
             var noteInput by rememberSaveable { mutableStateOf("") }
             // Plain remember, not rememberSaveable: rotating while a submit is in flight must not lock the button.
             var isSubmitting by remember { mutableStateOf(false) }
-            val submissionKey = remember { java.util.UUID.randomUUID().toString() }
+            val submissionKey = rememberSaveable { java.util.UUID.randomUUID().toString() }
             
             val currentDebt = matchingAccount?.debtIqd ?: 0.0
 val parsedPrice = (com.example.core.ledger.MoneyParser.parseUiThousandsAmount(priceInput) ?: 0L).toDouble()
@@ -1443,7 +1443,7 @@ if (showExtendDialog) {
             var noteInput by rememberSaveable { mutableStateOf("") }
             // Plain remember, not rememberSaveable: rotating while a submit is in flight must not lock the button.
             var isSubmitting by remember { mutableStateOf(false) }
-            val submissionKey = remember { java.util.UUID.randomUUID().toString() }
+            val submissionKey = rememberSaveable { java.util.UUID.randomUUID().toString() }
             
             val currentDebt = matchingAccount?.debtIqd ?: 0.0
             val parsedPrice = (com.example.core.ledger.MoneyParser.parseUiThousandsAmount(priceInput) ?: 0L).toDouble()
