@@ -47,6 +47,7 @@ class Workstream6LocalAccountProvenanceGuardTest {
     private lateinit var auditRepo: AuditRepositoryImpl
     private lateinit var prefs: PreferenceManager
     private lateinit var dbFile: File
+    private var activeViewModel: EarthlinkSearchViewModel? = null
 
     @Before
     fun setup() {
@@ -75,6 +76,8 @@ class Workstream6LocalAccountProvenanceGuardTest {
 
     @After
     fun tearDown() {
+        runBlocking { activeViewModel?.cancelAndJoinActiveJobs() }
+        activeViewModel = null
         Dispatchers.resetMain()
         db.close()
         if (dbFile.exists()) dbFile.delete()
@@ -147,7 +150,7 @@ class Workstream6LocalAccountProvenanceGuardTest {
             prefs = prefs,
             localAccountRepository = accountRepo,
             localLedgerRepository = ledgerRepo
-        )
+        ).also { activeViewModel = it }
 
         val syntheticUserIndex = localAcc.id.hashCode()
         viewModel.loadUserDetail(syntheticUserIndex, knownUserId = "local_account_xyz")
@@ -180,7 +183,7 @@ class Workstream6LocalAccountProvenanceGuardTest {
             prefs = prefs,
             localAccountRepository = accountRepo,
             localLedgerRepository = ledgerRepo
-        )
+        ).also { activeViewModel = it }
 
         viewModel.loadUserDetail(12345, knownUserId = "real_isp_user")
 
@@ -210,7 +213,7 @@ class Workstream6LocalAccountProvenanceGuardTest {
             prefs = prefs,
             localAccountRepository = accountRepo,
             localLedgerRepository = ledgerRepo
-        )
+        ).also { activeViewModel = it }
 
         val syntheticUserIndex = localAcc.id.hashCode()
         viewModel.loadUserDetail(syntheticUserIndex, knownUserId = "custom_id_no_local_prefix")

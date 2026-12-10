@@ -68,6 +68,7 @@ class Phase6AuditGapRemediationTest {
     private lateinit var context: Context
     private lateinit var db: AppDatabase
     private lateinit var prefs: PreferenceManager
+    private val activeViewModels = mutableListOf<EarthlinkSearchViewModel>()
 
     private class FakeSasGateway(
         override val providerName: String,
@@ -113,6 +114,8 @@ class Phase6AuditGapRemediationTest {
 
     @After
     fun tearDown() {
+        runBlocking { activeViewModels.forEach { it.cancelAndJoinActiveJobs() } }
+        activeViewModels.clear()
         db.close()
         Dispatchers.resetMain()
     }
@@ -190,7 +193,7 @@ class Phase6AuditGapRemediationTest {
             localAccountRepository = localRepo,
             localLedgerRepository = ledgerRepo,
             syncRepo = mock(SyncRepository::class.java)
-        )
+        ).also { activeViewModels += it }
 
         vm.renewSammUser(userId = "samm_no_price", price = null, account = null).join()
 
@@ -319,7 +322,7 @@ class Phase6AuditGapRemediationTest {
             localAccountRepository = localRepo,
             localLedgerRepository = ledgerRepo,
             syncRepo = mock(SyncRepository::class.java)
-        )
+        ).also { activeViewModels += it }
 
         vm.refillUser(userId = "dual_u", price = 35_000.0, account = null).join()
 
@@ -381,7 +384,7 @@ class Phase6AuditGapRemediationTest {
             localAccountRepository = localRepo,
             localLedgerRepository = ledgerRepo,
             syncRepo = mock(SyncRepository::class.java)
-        )
+        ).also { activeViewModels += it }
         assertEquals(SasProviders.EARTHLINK, vm.selectedProvider.value)
 
         vm.toggleUserActive(
