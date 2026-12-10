@@ -140,8 +140,13 @@ class EarthlinkSearchViewModelProviderRoutingTest {
 
     @After
     fun tearDown() {
+        if (::viewModel.isInitialized) {
+            kotlinx.coroutines.runBlocking {
+                viewModel.cancelAndJoinActiveJobs()
+            }
+        }
         Dispatchers.resetMain()
-        db.close()
+        if (::db.isInitialized) db.close()
     }
 
     // ========================================================================

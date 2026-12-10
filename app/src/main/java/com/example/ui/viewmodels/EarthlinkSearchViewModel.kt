@@ -152,6 +152,13 @@ class EarthlinkSearchViewModel(
         _revealedAccountPass.value = null
     }
 
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun cancelAndJoinActiveJobs() {
+        val children = viewModelScope.coroutineContext[kotlinx.coroutines.Job]?.children?.toList().orEmpty()
+        children.forEach { it.cancel() }
+        children.forEach { it.join() }
+    }
+
     fun hasDepositPassword(): Boolean = !prefs.getDepositPassword().isNullOrBlank()
 
     fun getAccountByUsernameOrId(username: String, provider: String? = null): Flow<LocalAccount?> =

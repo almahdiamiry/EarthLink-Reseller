@@ -222,10 +222,16 @@ class EarthlinkSearchViewModelSeamTest {
         testSyncRepo = FakeSyncRepository()
     }
 
+    private val createdViewModels = mutableListOf<EarthlinkSearchViewModel>()
+
     @After
     fun tearDown() {
+        runBlocking {
+            createdViewModels.forEach { it.cancelAndJoinActiveJobs() }
+        }
+        createdViewModels.clear()
         Dispatchers.resetMain()
-        db.close()
+        if (::db.isInitialized) db.close()
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("reseller_prefs_fallback", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("reseller_prefs", Context.MODE_PRIVATE).edit().clear().commit()
@@ -241,7 +247,7 @@ class EarthlinkSearchViewModelSeamTest {
             localAccountRepository = customAccountRepo ?: accountRepo,
             localLedgerRepository = ledgerRepo,
             syncRepo = testSyncRepo
-        )
+        ).also { createdViewModels.add(it) }
     }
 
     @Test
