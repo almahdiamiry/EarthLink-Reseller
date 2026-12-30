@@ -470,8 +470,8 @@ fun FinancialReportScreen(
                                     )
                                     SmallStatPill(
                                         modifier = Modifier.weight(1f),
-                                        label = if (isAr) "مصروفات السيرفر" else "Expenses",
-                                        value = formatIqd(remote.sammExpensesIqd ?: 0.0),
+                                        label = if (isAr) "كلفة الكارتات" else "Card Cost",
+                                        value = formatIqd(remote.sammCardCostIqd),
                                         color = Color(0xFFFF9F0A)
                                     )
                                     SmallStatPill(
@@ -479,6 +479,18 @@ fun FinancialReportScreen(
                                         label = if (isAr) "التفعيلات" else "Activations",
                                         value = "${remote.sammActivationsTotal ?: 0}",
                                         color = Color(0xFF7C4DFF)
+                                    )
+                                }
+
+                                if ((remote.sammExpensesIqd ?: 0.0) > 0.0) {
+                                    Text(
+                                        text = if (isAr) {
+                                            "مصروفات إضافية بالسيرفر: ${formatIqd(remote.sammExpensesIqd ?: 0.0)}"
+                                        } else {
+                                            "Additional server expenses: ${formatIqd(remote.sammExpensesIqd ?: 0.0)}"
+                                        },
+                                        color = Color(0xFFFF9F0A),
+                                        fontSize = 11.sp
                                     )
                                 }
 
@@ -986,8 +998,8 @@ private fun PlanActivationBarRow(
                 fontWeight = FontWeight.Medium
             )
             Text(
-                text = if (isAr) {
-                    "${plan.count} (${String.format(Locale.US, "%.0f%%", plan.sharePct)})"
+                text = if (plan.unitCardPriceIqd != null && plan.totalCardCostIqd != null) {
+                    "${plan.count} × ${formatIqd(plan.unitCardPriceIqd)} = ${formatIqd(plan.totalCardCostIqd)}"
                 } else {
                     "${plan.count} (${String.format(Locale.US, "%.0f%%", plan.sharePct)})"
                 },

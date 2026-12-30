@@ -304,7 +304,8 @@ class FinancialReportViewModel(
                     val sammGw = sasGatewayRouter.getGateway(SasProviders.ALAMIRY)
                     val finDeferred = async { sammGw.getFinancialReport(period.fromYmd, period.toYmd) }
                     val actDeferred = async { sammGw.getActivationsReport(period.fromYmd, period.toYmd) }
-                    finDeferred.await() to actDeferred.await()
+                    val priceListDeferred = async { sammGw.getPlanPriceList() }
+                    Triple(finDeferred.await(), actDeferred.await(), priceListDeferred.await())
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     null
@@ -312,9 +313,25 @@ class FinancialReportViewModel(
             }
 
             val elAgg = elDeferred.await()
-            val sammPair = sammDeferred.await()
-            val sammFin = sammPair?.first
-            val sammAct = sammPair?.second
+            val sammTriple = sammDeferred.await()
+            val sammFin = sammTriple?.first
+            val sammAct = sammTriple?.second
+            val sammPriceList = sammTriple?.third.orEmpty()
+
+            val rawPlans = sammAct?.byPlan.orEmpty().map {
+                PlanActivationSummary(
+                    planName = it.plan,
+                    count = it.count,
+                    renewals = it.renewals,
+                    newUsers = it.newUsers,
+                    changes = it.changes,
+                    sharePct = it.sharePct
+                )
+            }
+            val priceMap = sammPriceList.associate {
+                it.planName.trim().lowercase(java.util.Locale.US) to (it.cardPrice to it.price)
+            }
+            val (sammCardCost, enrichedPlans) = FinancialReportCalculator.computeSammCardCosts(rawPlans, priceMap)
 
             val data = RemoteProviderFinancialData(
                 earthlinkWithdrawalsIqd = elAgg?.first ?: 0.0,
@@ -331,17 +348,10 @@ class FinancialReportViewModel(
                 sammActivationsRenewals = sammAct?.renewals,
                 sammActivationsNew = sammAct?.newUsers,
                 sammActivationsChanges = sammAct?.changes,
-                sammActivationsByPlan = sammAct?.byPlan.orEmpty().map {
-                    PlanActivationSummary(
-                        planName = it.plan,
-                        count = it.count,
-                        renewals = it.renewals,
-                        newUsers = it.newUsers,
-                        changes = it.changes,
-                        sharePct = it.sharePct
-                    )
-                },
-                sammLoaded = (sammFin != null || sammAct != null)
+                sammActivationsByPlan = enrichedPlans,
+                sammCardCostIqd = sammCardCost,
+                sammPriceListLoaded = sammPriceList.isNotEmpty(),
+                sammLoaded = (sammFin != null || sammAct != null || sammPriceList.isNotEmpty())
             )
 
             val partsAr = mutableListOf<String>()

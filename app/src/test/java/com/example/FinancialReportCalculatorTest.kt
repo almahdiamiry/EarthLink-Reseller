@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.core.ledger.FinancialReportCalculator
+import com.example.core.ledger.PlanActivationSummary
 import com.example.core.ledger.RemoteProviderFinancialData
 import com.example.core.ledger.ReportPeriodResolver
 import com.example.core.ledger.ReportPeriodSelection
@@ -10,8 +11,11 @@ import com.example.core.model.LocalAccount
 import com.example.core.model.LocalLedgerEntry
 import com.example.core.model.SasProviders
 import com.example.core.network.samm.SammActivationsReportResponse
+import com.example.core.network.samm.SammBranchItemDto
 import com.example.core.network.samm.SammFinancialReportResponse
+import com.example.core.network.samm.SammGatewayImpl
 import com.example.core.network.samm.SammNetworkClient
+import com.example.core.network.samm.SammPriceListResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -353,5 +357,101 @@ class FinancialReportCalculatorTest {
         assertEquals(1, act.byType?.change)
         assertTrue(act.byPlan?.size == 2)
         assertEquals("Economy", act.byPlan?.first()?.plan)
+    }
+
+    @Test
+    fun sammPriceListAndBranchDtos_deserializeCleanly() {
+        val moshi = SammNetworkClient.createMoshi()
+        val priceListJson = """
+            {"branch_id":3,"plans":[{"id":5,"name":"Economy","card_price":20000.0,"price":35000.0},{"id":4,"name":"Light","card_price":15000.0,"price":25000.0}],"addons":[]}
+        """.trimIndent()
+        val parsed = moshi.adapter(SammPriceListResponse::class.java).fromJson(priceListJson)
+        assertNotNull(parsed)
+        assertEquals(3, parsed!!.branchId)
+        assertEquals(2, parsed.plans?.size)
+        assertEquals(20000.0, parsed.plans?.first()?.cardPrice ?: -1.0, 0.001)
+        assertEquals(35000.0, parsed.plans?.first()?.price ?: -1.0, 0.001)
+    }
+
+    @Test
+    fun sammSelectBestBranchId_prefersActiveExactMatchAndCustomerCount() {
+        val branches = listOf(
+            SammBranchItemDto(id = 1, username = "admin", isActive = true, customerCount = 0),
+            SammBranchItemDto(id = 3, username = "agent_branch", isActive = true, customerCount = 64),
+            SammBranchItemDto(id = 4, username = "inactive_branch", isActive = false, customerCount = 200)
+        )
+        // Token name doesn't match exactly -> picks active branch with highest customerCount (id = 3), ignoring inactive (id = 4)
+        assertEquals(3, SammGatewayImpl.selectBestBranchId(branches, "agent_branch_tok1"))
+        // Exact active match wins even if customerCount is 0
+        assertEquals(1, SammGatewayImpl.selectBestBranchId(branches, "ADMIN"))
+        // When all counts are 0 and no exact match, prefix match wins
+        val zeroCount = listOf(
+            SammBranchItemDto(id = 1, username = "admin", isActive = true, customerCount = 0),
+            SammBranchItemDto(id = 3, username = "agent_x", isActive = true, customerCount = 0)
+        )
+        assertEquals(3, SammGatewayImpl.selectBestBranchId(zeroCount, "agent_x_token"))
+    }
+
+    @Test
+    fun computeSammCardCosts_flowsWholesaleCardPricesIntoTotalCostAndDualProfits() {
+        val rawPlans = listOf(
+            PlanActivationSummary("Economy", count = 35, renewals = 35, newUsers = 0, changes = 0, sharePct = 87.5),
+            PlanActivationSummary("Plus", count = 3, renewals = 2, newUsers = 0, changes = 1, sharePct = 7.5),
+            PlanActivationSummary("Light", count = 1, renewals = 1, newUsers = 0, changes = 0, sharePct = 2.5),
+            PlanActivationSummary("Standard", count = 1, renewals = 1, newUsers = 0, changes = 0, sharePct = 2.5)
+        )
+        val priceMap = mapOf(
+            "economy" to (20000.0 to 35000.0),
+            "plus" to (25000.0 to 40000.0),
+            "light" to (15000.0 to 25000.0),
+            "standard" to (30000.0 to 45000.0)
+        )
+        val (cardCost, enriched) = FinancialReportCalculator.computeSammCardCosts(rawPlans, priceMap)
+        // Expected: (35 * 20,000) + (3 * 25,000) + (1 * 15,000) + (1 * 30,000)
+        //         = 700,000 + 75,000 + 15,000 + 30,000 = 820,000
+        assertEquals(820000.0, cardCost, 0.001)
+        assertEquals(700000.0, enriched.first().totalCardCostIqd!!, 0.001)
+        assertEquals(20000.0, enriched.first().unitCardPriceIqd!!, 0.001)
+
+        val now = baghdadMs(2026, 12, 30, 12, 0, 0)
+        val period = ReportPeriodResolver.resolve(ReportPeriodSelection.CurrentMonth, nowMs = now)
+        val sammAcc = LocalAccount(
+            id = "samm_1",
+            displayName = "Subscriber A",
+            earthlinkUsername = "sub_a",
+            operationProvider = SasProviders.ALAMIRY,
+            openingDebtIqd = 0.0,
+            openingAdvanceIqd = 0.0,
+            openingLoanIqd = 0.0,
+            debtIqd = 0.0,
+            advanceIqd = 0.0
+        )
+        val entries = listOf(
+            LocalLedgerEntry(id = "charge_1", accountId = "samm_1", typeRaw = "renewal", amountIqd = 1000000.0, debtAfterIqd = 1000000.0, occurredAt = baghdadMs(2026, 12, 10)),
+            LocalLedgerEntry(id = "pay_1", accountId = "samm_1", typeRaw = "gave", amountIqd = 900000.0, debtAfterIqd = 100000.0, occurredAt = baghdadMs(2026, 12, 11))
+        )
+        val remote = RemoteProviderFinancialData(
+            sammCardCostIqd = cardCost,
+            sammExpensesIqd = 30000.0,
+            sammPriceListLoaded = true,
+            sammActivationsByPlan = enriched,
+            sammLoaded = true
+        )
+        val result = FinancialReportCalculator.compute(
+            period = period,
+            providerScope = ReportProviderScope.ALAMIRY,
+            accounts = listOf(sammAcc),
+            entriesInPeriod = entries,
+            remoteData = remote,
+            manualExtraCostIqd = 50000.0
+        )
+        // Provider cost = 820,000 (card_price) + 30,000 (server expenses) = 850,000
+        // Total cost = 850,000 + 50,000 (manual extra) = 900,000
+        // Cash Profit = 900,000 - 900,000 = 0
+        // Accrual Profit = 1,000,000 - 900,000 = 100,000
+        assertEquals(850000.0, result.providerApiCostIqd, 0.001)
+        assertEquals(900000.0, result.totalSubscriptionCostIqd, 0.001)
+        assertEquals(0.0, result.cashNetProfitIqd, 0.001)
+        assertEquals(100000.0, result.accrualNetProfitIqd, 0.001)
     }
 }

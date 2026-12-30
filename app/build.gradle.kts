@@ -47,8 +47,8 @@ android {
     applicationId = "com.alamiry.earthlinkreseller"
     minSdk = 24
     targetSdk = 36
-    versionCode = 77
-    versionName = "1.76.0"
+    versionCode = 78
+    versionName = "1.76.1"
     
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

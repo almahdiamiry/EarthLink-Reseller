@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.76.1] (code 78) - 2026-12-30
+
+### Added
+- Integrated SAMM `GET /api/v1/branches` and `GET /api/v1/price-lists?branch_id=<id>` to fetch per-plan wholesale `card_price` automatically and calculate subscription card costs (`activations × card_price`) inside the Financial Report and Smart Summary Card.
+- Added per-plan cost formula display (`count × card_price = total`) in the SAMM live breakdown on `FinancialReportScreen`.
+
+---
+
 ## [1.76.0] (code 77) - 2026-12-30
 
 ### Added

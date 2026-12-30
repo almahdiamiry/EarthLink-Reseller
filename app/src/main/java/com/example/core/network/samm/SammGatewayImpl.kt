@@ -79,10 +79,45 @@ class SammGatewayImpl(
     private val plansCache = java.util.concurrent.ConcurrentHashMap<Int, String>()
     private val planPricesCache = java.util.concurrent.ConcurrentHashMap<Int, Double>()
     private val currencyLabelCache = java.util.concurrent.atomic.AtomicReference<String?>(null)
+    private val cachedBranchId = java.util.concurrent.atomic.AtomicReference<Int?>(null)
 
-    private companion object {
+    internal companion object {
         /** SAMM's hard ceiling for GET /customers?limit=. Exceeding it returns HTTP 422. */
         const val MAX_PAGE_SIZE = 1000
+
+        /**
+         * Selects the authoritative branch for `/api/v1/price-lists?branch_id=<id>`:
+         * 1. Active (or any) branch matching token name exactly (case-insensitive).
+         * 2. Active branch with the highest customerCount (> 0).
+         * 3. Active branch whose username is a prefix of the token name (e.g. `admin@sacx` for `admin@sacx1`).
+         * 4. First active branch, else first branch in list.
+         */
+        internal fun selectBestBranchId(branches: List<SammBranchItemDto>, tokenName: String?): Int? {
+            if (branches.isEmpty()) return null
+            val normToken = tokenName?.trim()?.lowercase(java.util.Locale.US).orEmpty()
+            val activeBranches = branches.filter { it.isActive != false }
+
+            if (normToken.isNotEmpty()) {
+                activeBranches.firstOrNull { it.username?.trim()?.lowercase(java.util.Locale.US) == normToken }
+                    ?.let { return it.id }
+                branches.firstOrNull { it.username?.trim()?.lowercase(java.util.Locale.US) == normToken }
+                    ?.let { return it.id }
+            }
+
+            activeBranches
+                .filter { (it.customerCount ?: 0) > 0 }
+                .maxByOrNull { it.customerCount ?: 0 }
+                ?.let { return it.id }
+
+            if (normToken.isNotEmpty()) {
+                activeBranches
+                    .filter { !it.username.isNullOrBlank() && normToken.startsWith(it.username.trim().lowercase(java.util.Locale.US)) }
+                    .maxByOrNull { it.username?.trim()?.length ?: 0 }
+                    ?.let { return it.id }
+            }
+
+            return activeBranches.firstOrNull()?.id ?: branches.first().id
+        }
     }
 
     private suspend fun resolvePlanName(planId: Int?): String? {
@@ -737,6 +772,43 @@ override suspend fun extendSubscriberByDays(
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             null
+        }
+    }
+
+    override suspend fun getPlanPriceList(): List<com.example.core.network.SasPlanPriceListItem> {
+        return try {
+            val branchId = cachedBranchId.get() ?: run {
+                val branchesResp = apiService.listBranches()
+                if (!branchesResp.isSuccessful) return emptyList()
+                val branches = branchesResp.body()?.items.orEmpty()
+                val tokenName = try {
+                    val meResp = apiService.getMe()
+                    if (meResp.isSuccessful) meResp.body()?.name else null
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    null
+                }
+                val selected = selectBestBranchId(branches, tokenName) ?: return emptyList()
+                cachedBranchId.set(selected)
+                selected
+            }
+
+            val priceResp = apiService.getPriceList(branchId)
+            if (!priceResp.isSuccessful) return emptyList()
+            priceResp.body()?.plans.orEmpty().mapNotNull { plan ->
+                val name = plan.name?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val card = plan.cardPrice ?: plan.price ?: 0.0
+                val sell = plan.price ?: plan.cardPrice ?: 0.0
+                com.example.core.network.SasPlanPriceListItem(
+                    planId = plan.id,
+                    planName = name,
+                    cardPrice = card,
+                    price = sell
+                )
+            }
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            emptyList()
         }
     }
 }

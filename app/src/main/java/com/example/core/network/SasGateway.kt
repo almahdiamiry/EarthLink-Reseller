@@ -444,7 +444,20 @@ interface SasGateway {
      * Defaults to null for providers without a server-side activations report endpoint.
      */
     suspend fun getActivationsReport(fromYmd: String, toYmd: String): SasActivationsReportSnapshot? = null
+
+    /**
+     * Optional per-branch wholesale (`cardPrice`) and retail (`price`) plan price list.
+     * Defaults to empty for providers without branch price-list endpoints.
+     */
+    suspend fun getPlanPriceList(): List<SasPlanPriceListItem> = emptyList()
 }
+
+data class SasPlanPriceListItem(
+    val planId: Int,
+    val planName: String,
+    val cardPrice: Double,
+    val price: Double
+)
 
 data class SasFinancialReportSnapshot(
     val from: String?,

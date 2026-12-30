@@ -260,3 +260,25 @@ data class SammActivationsReportResponse(
     @Json(name = "by_type") val byType: SammActivationsByTypeDto? = null,
     @Json(name = "by_plan") val byPlan: List<SammPlanActivationDto>? = null
 )
+
+@JsonClass(generateAdapter = true)
+data class SammBranchItemDto(
+    @Json(name = "id") val id: Int,
+    @Json(name = "username") val username: String? = null,
+    @Json(name = "is_active") val isActive: Boolean? = null,
+    @Json(name = "customer_count") val customerCount: Int? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SammPriceListPlanDto(
+    @Json(name = "id") val id: Int,
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "card_price") val cardPrice: Double? = null,
+    @Json(name = "price") val price: Double? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SammPriceListResponse(
+    @Json(name = "branch_id") val branchId: Int? = null,
+    @Json(name = "plans") val plans: List<SammPriceListPlanDto>? = null
+)

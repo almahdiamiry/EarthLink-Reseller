@@ -117,4 +117,12 @@ interface SammApiService {
         @Query("from") from: String? = null,
         @Query("to") to: String? = null
     ): Response<SammActivationsReportResponse>
+
+    @GET("api/v1/branches")
+    suspend fun listBranches(): Response<ListResponse<SammBranchItemDto>>
+
+    @GET("api/v1/price-lists")
+    suspend fun getPriceList(
+        @Query("branch_id") branchId: Int
+    ): Response<SammPriceListResponse>
 }

@@ -76,7 +76,10 @@ data class PlanActivationSummary(
     val renewals: Int,
     val newUsers: Int,
     val changes: Int,
-    val sharePct: Double
+    val sharePct: Double,
+    val unitCardPriceIqd: Double? = null,
+    val unitSellingPriceIqd: Double? = null,
+    val totalCardCostIqd: Double? = null
 )
 
 data class DebtorSummary(
@@ -103,6 +106,8 @@ data class RemoteProviderFinancialData(
     val sammActivationsNew: Int? = null,
     val sammActivationsChanges: Int? = null,
     val sammActivationsByPlan: List<PlanActivationSummary> = emptyList(),
+    val sammCardCostIqd: Double = 0.0,
+    val sammPriceListLoaded: Boolean = false,
     val sammLoaded: Boolean = false
 )
 
@@ -470,6 +475,37 @@ object ReportPeriodResolver {
 object FinancialReportCalculator {
 
     /**
+     * Enriches SAMM activation rows with per-plan wholesale `card_price` and retail `price`
+     * from `/api/v1/price-lists`, returning Pair(totalCardCostIqd, enrichedPlans).
+     */
+    fun computeSammCardCosts(
+        byPlan: List<PlanActivationSummary>,
+        cardPriceByPlanName: Map<String, Pair<Double, Double>>
+    ): Pair<Double, List<PlanActivationSummary>> {
+        if (byPlan.isEmpty() || cardPriceByPlanName.isEmpty()) {
+            return 0.0 to byPlan
+        }
+        var totalCardCost = 0.0
+        val enriched = byPlan.map { plan ->
+            val key = plan.planName.trim().lowercase(Locale.US)
+            val prices = cardPriceByPlanName[key]
+            if (prices != null) {
+                val (cardPrice, sellPrice) = prices
+                val lineCost = plan.count * cardPrice
+                totalCardCost += lineCost
+                plan.copy(
+                    unitCardPriceIqd = cardPrice,
+                    unitSellingPriceIqd = sellPrice,
+                    totalCardCostIqd = lineCost
+                )
+            } else {
+                plan
+            }
+        }
+        return totalCardCost to enriched
+    }
+
+    /**
      * Aggregates EarthLink account statement withdrawals and deposits strictly within [startMs]..[endMs].
      * Returns Triple(withdrawalsIqd, depositsIqd, withdrawalCount).
      */
@@ -589,10 +625,11 @@ object FinancialReportCalculator {
 
         val totalBilled = subscriptionCharges + manualDebtCharges
 
+        val sammProviderCost = remoteData.sammCardCostIqd + (remoteData.sammExpensesIqd ?: 0.0)
         val providerApiCost = when (providerScope) {
             ReportProviderScope.EARTHLINK -> remoteData.earthlinkWithdrawalsIqd
-            ReportProviderScope.ALAMIRY -> remoteData.sammExpensesIqd ?: 0.0
-            ReportProviderScope.ALL -> remoteData.earthlinkWithdrawalsIqd + (remoteData.sammExpensesIqd ?: 0.0)
+            ReportProviderScope.ALAMIRY -> sammProviderCost
+            ReportProviderScope.ALL -> remoteData.earthlinkWithdrawalsIqd + sammProviderCost
         }
         val safeManualExtra = if (manualExtraCostIqd.isFinite() && manualExtraCostIqd > 0.0) manualExtraCostIqd else 0.0
         val totalCost = providerApiCost + safeManualExtra
