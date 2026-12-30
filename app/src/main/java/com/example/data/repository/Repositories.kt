@@ -1585,6 +1585,20 @@ class LocalLedgerRepositoryImpl(
         return ledgerDao.getByAccountIds(validIds).distinctUntilChanged()
     }
 
+    override suspend fun getEntriesInRangeOneShot(startMs: Long, endMs: Long): List<LocalLedgerEntry> =
+        ledgerDao.getEntriesInRangeOneShot(startMs, endMs)
+
+    override suspend fun getEntriesByIdsOneShot(ids: List<String>): List<LocalLedgerEntry> {
+        val distinctIds = ids.filter { it.isNotBlank() }.distinct()
+        if (distinctIds.isEmpty()) return emptyList()
+        if (distinctIds.size <= 500) return ledgerDao.getByIdsOneShot(distinctIds)
+        val out = ArrayList<LocalLedgerEntry>(distinctIds.size)
+        for (chunk in distinctIds.chunked(500)) {
+            out.addAll(ledgerDao.getByIdsOneShot(chunk))
+        }
+        return out
+    }
+
     override suspend fun recordPendingOperation(operation: PendingExternalOperation): PendingExternalOperation {
         require(operation.amountIqd >= 0L && operation.amountIqd % 250L == 0L) {
             "Amount must be non-negative and a multiple of 250 IQD"

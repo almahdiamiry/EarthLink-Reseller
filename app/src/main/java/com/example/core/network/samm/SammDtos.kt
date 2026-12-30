@@ -201,3 +201,62 @@ data class CommandItem(
     @Json(name = "created_at") val createdAt: String,
     @Json(name = "applied_at") val appliedAt: String? = null
 )
+
+@JsonClass(generateAdapter = true)
+data class SammFinancialAccountAmount(
+    @Json(name = "account") val account: String? = null,
+    @Json(name = "amount") val amount: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SammCashFlowDto(
+    @Json(name = "opening") val opening: String? = null,
+    @Json(name = "in") val cashIn: String? = null,
+    @Json(name = "out") val cashOut: String? = null,
+    @Json(name = "closing") val closing: String? = null,
+    @Json(name = "net") val net: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SammFinancialReportResponse(
+    @Json(name = "from") val from: String? = null,
+    @Json(name = "to") val to: String? = null,
+    @Json(name = "income") val income: String? = null,
+    @Json(name = "expenses") val expenses: String? = null,
+    @Json(name = "net_profit") val netProfit: String? = null,
+    @Json(name = "income_by_account") val incomeByAccount: List<SammFinancialAccountAmount>? = null,
+    @Json(name = "expenses_by_account") val expensesByAccount: List<SammFinancialAccountAmount>? = null,
+    @Json(name = "cash_flow") val cashFlow: SammCashFlowDto? = null,
+    @Json(name = "owed_to_us") val owedToUs: String? = null,
+    @Json(name = "owed_by_us") val owedByUs: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SammActivationsByTypeDto(
+    @Json(name = "renewal") val renewal: Int? = null,
+    @Json(name = "new") val newUsers: Int? = null,
+    @Json(name = "change") val change: Int? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SammPlanActivationDto(
+    @Json(name = "plan") val plan: String? = null,
+    @Json(name = "count") val count: Int? = null,
+    @Json(name = "renewals") val renewals: Int? = null,
+    @Json(name = "new") val newUsers: Int? = null,
+    @Json(name = "changes") val changes: Int? = null,
+    @Json(name = "previous") val previous: Int? = null,
+    @Json(name = "share_pct") val sharePct: Double? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SammActivationsReportResponse(
+    @Json(name = "period") val period: String? = null,
+    @Json(name = "from") val from: String? = null,
+    @Json(name = "to") val to: String? = null,
+    @Json(name = "total") val total: Int? = null,
+    @Json(name = "previous_total") val previousTotal: Int? = null,
+    @Json(name = "change_pct") val changePct: Double? = null,
+    @Json(name = "by_type") val byType: SammActivationsByTypeDto? = null,
+    @Json(name = "by_plan") val byPlan: List<SammPlanActivationDto>? = null
+)

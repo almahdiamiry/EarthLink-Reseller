@@ -432,4 +432,44 @@ interface SasGateway {
      * Display must follow the provider rather than assume a currency.
      */
     suspend fun getCurrencyLabel(): String? = null
+
+    /**
+     * Optional read-only provider financial summary for [fromYmd]..[toYmd] (`yyyy-MM-dd`).
+     * Defaults to null for providers without a server-side financial report endpoint.
+     */
+    suspend fun getFinancialReport(fromYmd: String, toYmd: String): SasFinancialReportSnapshot? = null
+
+    /**
+     * Optional read-only provider activations summary for [fromYmd]..[toYmd] (`yyyy-MM-dd`).
+     * Defaults to null for providers without a server-side activations report endpoint.
+     */
+    suspend fun getActivationsReport(fromYmd: String, toYmd: String): SasActivationsReportSnapshot? = null
 }
+
+data class SasFinancialReportSnapshot(
+    val from: String?,
+    val to: String?,
+    val income: Double,
+    val expenses: Double,
+    val netProfit: Double,
+    val owedToUs: Double
+)
+
+data class SasPlanActivationItem(
+    val plan: String,
+    val count: Int,
+    val renewals: Int,
+    val newUsers: Int,
+    val changes: Int,
+    val sharePct: Double
+)
+
+data class SasActivationsReportSnapshot(
+    val total: Int,
+    val previousTotal: Int,
+    val changePct: Double?,
+    val renewals: Int,
+    val newUsers: Int,
+    val changes: Int,
+    val byPlan: List<SasPlanActivationItem>
+)

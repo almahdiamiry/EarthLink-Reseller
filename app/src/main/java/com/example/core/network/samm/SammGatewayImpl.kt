@@ -685,4 +685,58 @@ override suspend fun extendSubscriberByDays(
             }
         }
     }
+
+    override suspend fun getFinancialReport(
+        fromYmd: String,
+        toYmd: String
+    ): com.example.core.network.SasFinancialReportSnapshot? {
+        return try {
+            val response = apiService.getFinancialReport(from = fromYmd, to = toYmd)
+            if (!response.isSuccessful) return null
+            val body = response.body() ?: return null
+            com.example.core.network.SasFinancialReportSnapshot(
+                from = body.from,
+                to = body.to,
+                income = body.income?.trim()?.toDoubleOrNull() ?: 0.0,
+                expenses = body.expenses?.trim()?.toDoubleOrNull() ?: 0.0,
+                netProfit = body.netProfit?.trim()?.toDoubleOrNull() ?: 0.0,
+                owedToUs = body.owedToUs?.trim()?.toDoubleOrNull() ?: 0.0
+            )
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            null
+        }
+    }
+
+    override suspend fun getActivationsReport(
+        fromYmd: String,
+        toYmd: String
+    ): com.example.core.network.SasActivationsReportSnapshot? {
+        return try {
+            val response = apiService.getActivationsReport(period = "custom", from = fromYmd, to = toYmd)
+            if (!response.isSuccessful) return null
+            val body = response.body() ?: return null
+            com.example.core.network.SasActivationsReportSnapshot(
+                total = body.total ?: 0,
+                previousTotal = body.previousTotal ?: 0,
+                changePct = body.changePct,
+                renewals = body.byType?.renewal ?: 0,
+                newUsers = body.byType?.newUsers ?: 0,
+                changes = body.byType?.change ?: 0,
+                byPlan = body.byPlan.orEmpty().map { item ->
+                    com.example.core.network.SasPlanActivationItem(
+                        plan = item.plan.orEmpty().ifBlank { "—" },
+                        count = item.count ?: 0,
+                        renewals = item.renewals ?: 0,
+                        newUsers = item.newUsers ?: 0,
+                        changes = item.changes ?: 0,
+                        sharePct = item.sharePct ?: 0.0
+                    )
+                }
+            )
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            null
+        }
+    }
 }

@@ -72,5 +72,15 @@ object AppViewModelProvider {
                 earthlinkGateway = app.earthlinkGateway
             )
         }
+        initializer {
+            val app = (this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as EarthlinkApp)
+            FinancialReportViewModel(
+                gateway = app.earthlinkGateway,
+                sasGatewayRouter = app.sasGatewayRouter,
+                localAccountRepository = app.localAccountRepository,
+                localLedgerRepository = app.localLedgerRepository,
+                prefs = app.preferenceManager
+            )
+        }
     }
 }

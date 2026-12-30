@@ -104,4 +104,17 @@ interface SammApiService {
         @Query("limit") limit: Int? = 50,
         @Query("offset") offset: Int? = 0
     ): Response<ListResponse<CommandItem>>
+
+    @GET("api/v1/reports/financial")
+    suspend fun getFinancialReport(
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null
+    ): Response<SammFinancialReportResponse>
+
+    @GET("api/v1/reports/activations")
+    suspend fun getActivationsReport(
+        @Query("period") period: String = "custom",
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null
+    ): Response<SammActivationsReportResponse>
 }

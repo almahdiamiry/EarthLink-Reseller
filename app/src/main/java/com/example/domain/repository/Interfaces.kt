@@ -237,6 +237,8 @@ interface LocalLedgerRepository {
     suspend fun sweepAndResolvePendingOperations(gateway: EarthlinkGateway, graceWindowMs: Long = 5000L): List<PendingOperationResolution>
     suspend fun sweepAndResolvePendingOperations(router: SasGatewayRouter, graceWindowMs: Long = 5000L): List<PendingOperationResolution> = emptyList()
     fun getPendingOperationsFlow(): Flow<List<PendingExternalOperation>> = kotlinx.coroutines.flow.emptyFlow()
+    suspend fun getEntriesInRangeOneShot(startMs: Long, endMs: Long): List<LocalLedgerEntry> = emptyList()
+    suspend fun getEntriesByIdsOneShot(ids: List<String>): List<LocalLedgerEntry> = emptyList()
 }
 
 interface UtowerImportRepository {

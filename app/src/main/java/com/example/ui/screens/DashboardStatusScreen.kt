@@ -24,13 +24,17 @@ import com.example.ui.viewmodels.DashboardViewModel
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.core.model.SasProviders
+import com.example.ui.viewmodels.FinancialReportViewModel
+import kotlin.math.abs
 
 @Composable
 fun DashboardStatusScreen(
     viewModel: DashboardViewModel,
     onBack: () -> Unit,
     onProviderChange: ((String) -> Unit)? = null,
-    onCardClick: (DashboardStatusFilter, String) -> Unit
+    onCardClick: (DashboardStatusFilter, String) -> Unit,
+    financialReportViewModel: FinancialReportViewModel? = null,
+    onFinancialReportClick: ((String) -> Unit)? = null
 ) {
     val currentLang by viewModel.prefs.languageFlow.collectAsStateWithLifecycle(initialValue = viewModel.prefs.getLanguage())
     val balance by viewModel.balance.collectAsStateWithLifecycle()
@@ -94,6 +98,11 @@ fun DashboardStatusScreen(
 
     val isAr = currentLang == "ar"
     val formattedBalance = formatIqd(balance)
+
+    val statusFinState = financialReportViewModel?.statusSummaryState?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(selectedProvider, financialReportViewModel) {
+        financialReportViewModel?.loadStatusCardSummary(selectedProvider)
+    }
 
     CompositionLocalProvider(
         LocalLayoutDirection provides (if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr)
@@ -327,8 +336,264 @@ fun DashboardStatusScreen(
                     }
                 }
 
+                // Smart Financial Summary Card (in the space below the 6 status cards)
+                if (onFinancialReportClick != null && statusFinState != null) {
+                    val finReport = statusFinState.report
+                    val period = statusFinState.resolvedPeriod
+                    val accentColor = if (isSamm) Color(0xFF7C4DFF) else Color(0xFF0A84FF)
+                    val cashProfit = finReport?.cashNetProfitIqd ?: 0.0
+                    val accrualProfit = finReport?.accrualNetProfitIqd ?: 0.0
+                    val cashColor = if (cashProfit >= 0.0) Color(0xFF30D158) else Color(0xFFFF453A)
+                    val accrualColor = if (accrualProfit >= 0.0) accentColor else Color(0xFFFF453A)
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onFinancialReportClick(selectedProvider) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF141922),
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            // Header row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .background(accentColor.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                                            .border(1.dp, accentColor.copy(alpha = 0.32f), RoundedCornerShape(10.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Insights,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(
+                                            text = if (isAr) "الملخص المالي والأرباح" else "Financial Summary & Profits",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp
+                                        )
+                                        Text(
+                                            text = if (isAr) "${period.titleAr} • ${period.displayRangeAr}" else "${period.titleEn} • ${period.displayRangeEn}",
+                                            color = Color(0xFF8E8E93),
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    color = accentColor.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isAr) "التقرير" else "Report",
+                                            color = accentColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Icon(
+                                            imageVector = if (isAr) Icons.Default.ChevronLeft else Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            tint = accentColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Month progress bar + exact coverage caption
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isAr) period.coverageSubtitleAr else period.coverageSubtitleEn,
+                                        color = Color.White.copy(alpha = 0.78f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    if (statusFinState.isLoadingRemote) {
+                                        Text(
+                                            text = if (isAr) "جاري تحديث التكاليف..." else "Refreshing costs...",
+                                            color = accentColor,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                                period.monthProgressFraction?.let { progress ->
+                                    LinearProgressIndicator(
+                                        progress = { progress },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                        color = accentColor,
+                                        trackColor = Color.White.copy(alpha = 0.08f)
+                                    )
+                                }
+                            }
+
+                            // Dual profit highlight row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    color = Color(0xFF0E131B),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, cashColor.copy(alpha = 0.25f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isAr) "الربح النقدي (كاش)" else "Cash Net Profit",
+                                            color = Color(0xFF8E8E93),
+                                            fontSize = 11.sp
+                                        )
+                                        Text(
+                                            text = (if (cashProfit < 0.0) "−" else "") + formatIqd(abs(cashProfit)),
+                                            color = cashColor,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    modifier = Modifier.weight(1f),
+                                    color = Color(0xFF0E131B),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, accrualColor.copy(alpha = 0.25f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isAr) "الربح المحاسبي" else "Accrual Profit",
+                                            color = Color(0xFF8E8E93),
+                                            fontSize = 11.sp
+                                        )
+                                        Text(
+                                            text = (if (accrualProfit < 0.0) "−" else "") + formatIqd(abs(accrualProfit)),
+                                            color = accrualColor,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 3-column metrics strip: Payments / Costs / Debts
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFF0E131B), RoundedCornerShape(12.dp))
+                                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                StatusFinMiniMetric(
+                                    modifier = Modifier.weight(1f),
+                                    label = if (isAr) "المدفوعات" else "Payments",
+                                    value = formatIqd(finReport?.totalPaymentsIqd ?: 0.0),
+                                    valueColor = Color(0xFF30D158)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(28.dp)
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                )
+                                StatusFinMiniMetric(
+                                    modifier = Modifier.weight(1f),
+                                    label = if (isAr) "الكلف" else "Costs",
+                                    value = formatIqd(finReport?.totalSubscriptionCostIqd ?: 0.0),
+                                    valueColor = Color(0xFFFF9F0A)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(28.dp)
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                )
+                                StatusFinMiniMetric(
+                                    modifier = Modifier.weight(1f),
+                                    label = if (isAr) "الديون" else "Debts",
+                                    value = formatIqd(finReport?.currentTotalDebtIqd ?: 0.0),
+                                    valueColor = Color(0xFFFF453A)
+                                )
+                            }
+
+                            Text(
+                                text = if (isAr) "اضغط لعرض التقرير الكامل، اختيار شهر سابق، آخر شهرين/3 أشهر، أو مدة مخصصة" else "Tap for full report, previous months, last 2/3 months, or custom date range",
+                                color = Color(0xFF8E8E93),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(30.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun StatusFinMiniMetric(
+    modifier: Modifier = Modifier,
+    label: String,
+    value: String,
+    valueColor: Color
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            color = Color(0xFF8E8E93),
+            fontSize = 10.sp,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            maxLines = 1
+        )
     }
 }

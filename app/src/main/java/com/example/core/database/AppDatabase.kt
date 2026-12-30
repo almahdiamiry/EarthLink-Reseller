@@ -221,6 +221,12 @@ interface LocalLedgerEntryDao {
     @Query("SELECT * FROM local_ledger_entries ORDER BY occurredAt DESC, createdAt DESC, id DESC LIMIT :limit OFFSET :offset")
     suspend fun getAllOneShot(limit: Int = 100000, offset: Int = 0): List<LocalLedgerEntry>
 
+    @Query("SELECT * FROM local_ledger_entries WHERE occurredAt BETWEEN :startMs AND :endMs ORDER BY occurredAt DESC, createdAt DESC, id DESC")
+    suspend fun getEntriesInRangeOneShot(startMs: Long, endMs: Long): List<LocalLedgerEntry>
+
+    @Query("SELECT * FROM local_ledger_entries WHERE id IN (:ids)")
+    suspend fun getByIdsOneShot(ids: List<String>): List<LocalLedgerEntry>
+
     @Query("SELECT COUNT(*) FROM local_ledger_entries")
     suspend fun getTotalCount(): Int
 

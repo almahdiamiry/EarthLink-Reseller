@@ -142,6 +142,7 @@ fun OperatorMainScreen(authViewModel: AuthViewModel) {
     val localAccountsViewModel: LocalAccountsViewModel = viewModel(factory = AppViewModelProvider.Factory)
     val statementViewModel: StatementViewModel = viewModel(factory = AppViewModelProvider.Factory)
     val syncViewModel: SyncStatusViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    val financialReportViewModel: FinancialReportViewModel = viewModel(factory = AppViewModelProvider.Factory)
 
     val context = LocalContext.current
     val prefs = remember(context) { (context.applicationContext as EarthlinkApp).preferenceManager }
@@ -158,6 +159,7 @@ fun OperatorMainScreen(authViewModel: AuthViewModel) {
                 dashboardViewModel.resetSessionState()
                 searchViewModel.resetSessionState()
                 localAccountsViewModel.resetSessionState()
+                financialReportViewModel.resetSessionState()
             }
         }
     }
@@ -209,7 +211,7 @@ fun OperatorMainScreen(authViewModel: AuthViewModel) {
                 )
 
                 NavigationBarItem(
-                    selected = (currentRoute == "dashboard" || currentRoute == "dashboard_status" || currentRoute?.startsWith("status_subscribers") == true || currentRoute == "search") && !showCreateSheet,
+                    selected = (currentRoute == "dashboard" || currentRoute == "dashboard_status" || currentRoute?.startsWith("status_subscribers") == true || currentRoute?.startsWith("financial_report") == true || currentRoute == "search") && !showCreateSheet,
                     onClick = {
                         focusManager.clearFocus()
                         keyboardController?.hide()
@@ -223,7 +225,7 @@ fun OperatorMainScreen(authViewModel: AuthViewModel) {
                         }
                     },
                     icon = { Icon(imageVector = Icons.Default.People, contentDescription = "Subscribers") },
-                    label = { Text(if (isAr) "المشتركين" else "Subscribers", fontSize = 11.sp, fontWeight = if ((currentRoute == "dashboard" || currentRoute == "dashboard_status" || currentRoute?.startsWith("status_subscribers") == true || currentRoute == "search") && !showCreateSheet) FontWeight.Bold else FontWeight.Normal) },
+                    label = { Text(if (isAr) "المشتركين" else "Subscribers", fontSize = 11.sp, fontWeight = if ((currentRoute == "dashboard" || currentRoute == "dashboard_status" || currentRoute?.startsWith("status_subscribers") == true || currentRoute?.startsWith("financial_report") == true || currentRoute == "search") && !showCreateSheet) FontWeight.Bold else FontWeight.Normal) },
                     colors = itemColors
                 )
                 NavigationBarItem(
@@ -308,7 +310,31 @@ fun OperatorMainScreen(authViewModel: AuthViewModel) {
                             },
                             onProviderChange = { prov ->
                                 searchViewModel.setSelectedProvider(prov)
+                            },
+                            financialReportViewModel = financialReportViewModel,
+                            onFinancialReportClick = { provider ->
+                                navController.navigate("financial_report?provider=$provider")
                             }
+                        )
+                    }
+                }
+                composable(
+                    route = "financial_report?provider={provider}",
+                    arguments = listOf(
+                        navArgument("provider") {
+                            type = NavType.StringType
+                            defaultValue = com.example.core.model.SasProviders.EARTHLINK
+                            nullable = true
+                        }
+                    )
+                ) { backStackEntry ->
+                    val provider = backStackEntry.arguments?.getString("provider")
+                    BottomNavPadded {
+                        FinancialReportScreen(
+                            viewModel = financialReportViewModel,
+                            initialProvider = provider,
+                            lang = currentLang,
+                            onBack = { navController.popBackStack() }
                         )
                     }
                 }

@@ -1174,6 +1174,21 @@ open class PreferenceManager(private val context: Context) {
         prefs.edit().putFloat(key, price.toFloat()).apply()
     }
 
+    fun getManualPeriodCostIqd(providerScope: String, periodKey: String): Double {
+        val key = "fin_manual_cost_${providerScope}_${periodKey}"
+        return prefs.getLong(key, 0L).toDouble()
+    }
+
+    fun setManualPeriodCostIqd(providerScope: String, periodKey: String, amountIqd: Double) {
+        val key = "fin_manual_cost_${providerScope}_${periodKey}"
+        val safe = if (amountIqd.isFinite() && amountIqd > 0.0) amountIqd.toLong() else 0L
+        if (safe == 0L) {
+            prefs.edit().remove(key).apply()
+        } else {
+            prefs.edit().putLong(key, safe).apply()
+        }
+    }
+
     fun registerListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
     }

@@ -30,6 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.76.0] (code 77) - 2026-12-30
+
+### Added
+- Added Smart Financial Summary Card below the 6 status cards on `DashboardStatusScreen` showing current-month coverage range, elapsed/remaining days progress bar, dual profit indicators (Cash Net Profit and Accrual Profit), and Payments / Costs / Debts summary at a glance.
+- Added full `FinancialReportScreen` with provider filter (`All` / `EarthLink` / `SAMM`), flexible period selectors (`Current Month`, `Previous Month`, `Last 2 Months`, `Last 3 Months`, `Pick Month` from last 12 months, and `Custom Date Range`), per-period manual extra cost editor, and Top 5 open debtors list.
+- Added read-only SAMM 6.11.1 `GET /api/v1/reports/financial` and `GET /api/v1/reports/activations` integration alongside EarthLink account statement date-window aggregation and local Room range queries (zero database schema changes).
+- Added `FinancialReportCalculatorTest` covering Baghdad timezone period resolution, contra-entry adjustments, dual profit math, history-only payment retention, statement date filtering, and SAMM report DTO deserialization.
+
+---
+
 ## [1.75.1] (code 76) - 2026-12-30
 
 ### Changed
