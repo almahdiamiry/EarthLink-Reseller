@@ -18,8 +18,8 @@
 ├────────────────────────────────────────────────────────────────────────────────────────┤
 │ OPERATING MODE:                 POST-V1 / STABLE MAINTENANCE                           │
 │ ACTIVE WORKSTREAM:              NONE — SYSTEM IDLE                                     │
-│ CURRENT VERIFIED TEST BASELINE: 1259 TOTAL (1252 PASSED, 0 FAIL, 0 ERR, 7 SKIPPED)  │
-│ CURRENT CHECKPOINT:             f0fc55492a61b2897d3d0d01ba54605fa172af7b             │
+│ CURRENT VERIFIED TEST BASELINE: 1264 TOTAL (1257 PASSED, 0 FAIL, 0 ERR, 7 SKIPPED)  │
+│ CURRENT CHECKPOINT:             90b7ba4bb993c984965bad19f41b28060dbf81c6             │
 │ GOVERNING PLAYBOOK:             OPERATIONAL TESTING PLAYBOOK (AGENTS.md §9)            │
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
