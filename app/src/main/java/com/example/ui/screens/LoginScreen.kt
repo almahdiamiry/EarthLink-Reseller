@@ -725,7 +725,7 @@ fun LoginScreen(viewModel: AuthViewModel) {
 
                 // Footer Text
                 Text(
-                    text = "EarthLink Reseller • V1.0",
+                    text = "EarthLink Reseller • ${com.example.core.util.AppBuildConfig.VERSION_DISPLAY.ifBlank { "v1" }}",
                     fontSize = 11.sp,
                     color = Color.White.copy(alpha = 0.25f),
                     textAlign = TextAlign.Center,

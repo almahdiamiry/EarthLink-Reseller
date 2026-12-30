@@ -140,5 +140,40 @@ class Phase5DestructiveActionReleaseGateTest {
         assertNotNull("AppBuildConfig.FIREBASE_APPLICATION_ID must be accessible", AppBuildConfig.FIREBASE_APPLICATION_ID)
         assertNotNull("AppBuildConfig.FIREBASE_PROJECT_ID must be accessible", AppBuildConfig.FIREBASE_PROJECT_ID)
         assertNotNull("AppBuildConfig.FIREBASE_DATABASE_URL must be accessible", AppBuildConfig.FIREBASE_DATABASE_URL)
+        assertTrue(
+            "AppBuildConfig.VERSION_NAME must follow SemVer X.Y.Z, got '${AppBuildConfig.VERSION_NAME}'",
+            Regex("^\\d+\\.\\d+\\.\\d+$").matches(AppBuildConfig.VERSION_NAME)
+        )
+        assertTrue(
+            "AppBuildConfig.VERSION_CODE must be positive, got ${AppBuildConfig.VERSION_CODE}",
+            AppBuildConfig.VERSION_CODE > 0
+        )
+        assertEquals(
+            "v${AppBuildConfig.VERSION_NAME} (${AppBuildConfig.VERSION_CODE})",
+            AppBuildConfig.VERSION_DISPLAY
+        )
+        assertEquals("v1.75.0 (75)", AppBuildConfig.formatVersionDisplay("1.75.0", 75))
+        assertEquals("v1.75.0", AppBuildConfig.formatVersionDisplay("1.75.0", 0))
+        assertEquals("", AppBuildConfig.formatVersionDisplay("", 75))
+    }
+
+    /**
+     * Claim: LoginScreen must render the live app version via AppBuildConfig rather than a hardcoded V1.0 label.
+     * Seam: STRUCTURAL tier (static source inspection).
+     * Independent Oracle: LoginScreen.kt contains no literal `"EarthLink Reseller • V1.0"` and reads `AppBuildConfig.VERSION_DISPLAY`.
+     */
+    @Test
+    fun testLoginScreen_displaysDynamicAppVersion() {
+        val loginFile = findSourceFile("app/src/main/java/com/example/ui/screens/LoginScreen.kt")
+        assertTrue("LoginScreen.kt must exist", loginFile.exists())
+        val content = loginFile.readText()
+        assertFalse(
+            "LoginScreen must not hardcode V1.0 in footer",
+            content.contains("EarthLink Reseller • V1.0")
+        )
+        assertTrue(
+            "LoginScreen must use AppBuildConfig.VERSION_DISPLAY",
+            content.contains("AppBuildConfig.VERSION_DISPLAY")
+        )
     }
 }

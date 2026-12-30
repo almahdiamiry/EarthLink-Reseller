@@ -58,6 +58,7 @@ The **"Owner ≠ Router"** principle is strictly enforced: `AGENTS.md` routes to
 | **Machine Invariant Contracts** | [`contract/invariant_contract.yaml`](contract/invariant_contract.yaml) | **Executable Invariant Definitions** | Points to contracts |
 | **Historical Evidence** | [`evidence/`](evidence/) | **Historical Certification Evidence & Test Runs** | Points to evidence |
 | **Historical Audit Log** | [`CHANGELOG.md`](CHANGELOG.md) | **Commit & Milestone History** | Points to changelog |
+| **Workspace Versioning Rule** | [`.agents/rules/versioning.md`](.agents/rules/versioning.md) | **SemVer X.Y.Z, versionCode & Release Hygiene** | Points to versioning rule |
 
 ---
 

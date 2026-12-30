@@ -1966,6 +1966,51 @@ private fun GeneralSection(
             }
             Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = Color(0xFF8E8E93), modifier = Modifier.size(16.dp))
         }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.06f), modifier = Modifier.padding(vertical = 2.dp))
+
+        // App Version Row (tap to copy)
+        val context = LocalContext.current
+        val versionDisplay = remember { AppBuildConfig.VERSION_DISPLAY.ifBlank { "—" } }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    if (versionDisplay != "—") {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("App Version", versionDisplay))
+                        Toast.makeText(
+                            context,
+                            if (currentLang == "ar") "تم نسخ رقم الإصدار: $versionDisplay" else "Copied version: $versionDisplay",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SettingsIconSquircle(
+                    icon = Icons.Default.Info,
+                    backgroundColor = Color(0xFF5E5CE6)
+                )
+                Text(
+                    text = if (currentLang == "ar") "إصدار التطبيق" else "App Version",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+            }
+            Text(
+                text = versionDisplay,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF8E8E93)
+            )
+        }
     }
 }
 

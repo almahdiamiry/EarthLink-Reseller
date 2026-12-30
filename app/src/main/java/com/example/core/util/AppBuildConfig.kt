@@ -40,4 +40,30 @@ object AppBuildConfig {
         } catch (t: Throwable) {
             ""
         }
+
+    val VERSION_NAME: String
+        get() = try {
+            com.alamiry.earthlinkreseller.BuildConfig.VERSION_NAME
+        } catch (t: Throwable) {
+            ""
+        }
+
+    val VERSION_CODE: Int
+        get() = try {
+            com.alamiry.earthlinkreseller.BuildConfig.VERSION_CODE
+        } catch (t: Throwable) {
+            0
+        }
+
+    fun formatVersionDisplay(versionName: String, versionCode: Int): String {
+        val cleanName = versionName.trim()
+        return when {
+            cleanName.isNotBlank() && versionCode > 0 -> "v$cleanName ($versionCode)"
+            cleanName.isNotBlank() -> "v$cleanName"
+            else -> ""
+        }
+    }
+
+    val VERSION_DISPLAY: String
+        get() = formatVersionDisplay(VERSION_NAME, VERSION_CODE)
 }

@@ -30,6 +30,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.75.0] (code 75) - 2026-12-30
+
+### Added
+- Added auto-loaded workspace SemVer & release hygiene rule in `.agents/rules/versioning.md` (linked from `AGENTS.md` §3).
+- Added live app version display with tap-to-copy in `Settings → General → App Version` (`SettingsScreen.kt`).
+- Replaced hardcoded `V1.0` footer in `LoginScreen.kt` with dynamic `AppBuildConfig.VERSION_DISPLAY` (`vX.Y.Z (N)`).
+- Added R8-safe `VERSION_NAME`, `VERSION_CODE`, `formatVersionDisplay`, and `VERSION_DISPLAY` accessors to `AppBuildConfig`.
+
+---
+
+## [1.74.0] (code 74) - 2026-12-10
+
+### Security
+- Upgraded SQLCipher from deprecated `net.zetetic:android-database-sqlcipher:4.5.4` to `net.zetetic:sqlcipher-android:4.13.0` for full 16 KB ELF/ZIP page-size compatibility on Android 15/16 devices while keeping SQLCipher v4 database compatibility and Room 2.7.0 (`androidx.sqlite:2.5.0`).
+
+### Fixed
+- Completed 5-phase code review remediation and 6 post-remediation audit gap fixes covering financial recovery, multi-provider isolation, auth/sync isolation, coroutine lifecycle races, and fabricated price defaults.
+
+---
+
 ## [1.110.0] - 2026-10-07 — Multi-Provider Architecture & SAMM Integration
 
 **Certified Baseline: `d95ea2c` | Test Corpus: 1034/1034 Green across 130 Test Suites**
