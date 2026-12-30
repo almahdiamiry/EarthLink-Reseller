@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added live app version display with tap-to-copy in `Settings → General → App Version` (`SettingsScreen.kt`).
 - Replaced hardcoded `V1.0` footer in `LoginScreen.kt` with dynamic `AppBuildConfig.VERSION_DISPLAY` (`vX.Y.Z (N)`).
 - Added R8-safe `VERSION_NAME`, `VERSION_CODE`, `formatVersionDisplay`, and `VERSION_DISPLAY` accessors to `AppBuildConfig`.
+- Added a compact clear (`X`) button inside the SAMM API Token input (`SammSettingsSection.kt`) so the token can be cleared and replaced without wiping the Server URL.
+
+### Fixed
+- Dashboard now automatically reloads live subscribers when SAMM API token or server URL changes (`sammConfigVersionFlow`), even when `ProviderAccessState` remains unchanged, without requiring an app restart.
 
 ---
 

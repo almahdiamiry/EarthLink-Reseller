@@ -363,4 +363,53 @@ class DashboardViewModelMultiProviderTest {
         assertTrue("Must contain EarthLink copy", loadedList.any { it.userID == "shared_user" && it.originProvider == SasProviders.EARTHLINK })
         assertTrue("Must contain SAMM copy", loadedList.any { it.userID == "shared_user" && it.originProvider == SasProviders.ALAMIRY })
     }
+
+    /**
+     * Claim: Updating the SAMM API token / URL (`sammConfigVersionFlow`) while ProviderAccessState remains
+     *        unchanged (e.g., SAMM_ONLY -> SAMM_ONLY) must trigger a fresh Dashboard reload via
+     *        `refreshIfProviderStateChanged`, and a repeated call with no further version change must not reload again.
+     * Seam: ROBOLECTRIC tier (DashboardViewModel.refreshIfProviderStateChanged -> SasGatewayRouter -> FakeSasGateway).
+     * Independent Oracle: searchSubscribersCallCount advances from 1 -> 2 after sammConfigVersionFlow increments 0 -> 1,
+     *                     subscribersList updates from empty to ["samm_fresh_user"], and stays at 2 on a second no-op call.
+     */
+    @Test
+    fun refreshIfProviderStateChanged_reloadsDashboardWhenSammConfigVersionChanges() = runTest(testDispatcher) {
+        val configVersionFlow = MutableStateFlow(0)
+        `when`(prefs.getProviderAccessState()).thenReturn(ProviderAccessState.SAMM_ONLY)
+        `when`(prefs.sammConfigVersionFlow).thenReturn(configVersionFlow)
+        sammSasGateway.searchSubscribersResult = emptyList()
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        assertEquals(1, sammSasGateway.searchSubscribersCallCount)
+        assertTrue(viewModel.subscribersList.value.isEmpty())
+
+        // No config change -> must NOT trigger redundant reload
+        viewModel.refreshIfProviderStateChanged(false)
+        advanceUntilIdle()
+        assertEquals(1, sammSasGateway.searchSubscribersCallCount)
+
+        // Token updated (ProviderAccessState stays SAMM_ONLY) -> MUST reload and publish fresh subscribers
+        sammSasGateway.searchSubscribersResult = listOf(
+            SasSubscriberView(
+                subscriberId = "301",
+                username = "samm_fresh_user",
+                displayName = "Fresh SAMM User",
+                status = "Active"
+            )
+        )
+        configVersionFlow.value = 1
+        viewModel.refreshIfProviderStateChanged(false)
+        advanceUntilIdle()
+
+        assertEquals(2, sammSasGateway.searchSubscribersCallCount)
+        assertEquals(1, viewModel.subscribersList.value.size)
+        assertEquals("samm_fresh_user", viewModel.subscribersList.value.single().userID)
+        assertEquals(SasProviders.ALAMIRY, viewModel.subscribersList.value.single().originProvider)
+
+        // Calling again without another token change -> must NOT reload a third time
+        viewModel.refreshIfProviderStateChanged(false)
+        advanceUntilIdle()
+        assertEquals(2, sammSasGateway.searchSubscribersCallCount)
+    }
 }

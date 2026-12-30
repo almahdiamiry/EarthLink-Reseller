@@ -367,17 +367,35 @@ fun SammSettingsSection(
                 placeholder = { Text("samm_...", fontSize = 12.sp, color = Color.White.copy(alpha = 0.3f)) },
                 visualTransformation = if (isTokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
-                    IconButton(onClick = { isTokenVisible = !isTokenVisible }) {
-                        Icon(
-                            imageVector = if (isTokenVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                            contentDescription = if (isAr) {
-                                if (isTokenVisible) "إخفاء رمز الوصول" else "إظهار رمز الوصول"
-                            } else {
-                                if (isTokenVisible) "Hide token" else "Show token"
-                            },
-                            tint = Color.White.copy(alpha = 0.5f),
-                            modifier = Modifier.size(18.dp)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (apiTokenText.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    apiTokenText = ""
+                                    actionFeedback = null
+                                    connectionStatus = SammConnectionStatus.IDLE
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = if (isAr) "مسح رمز الوصول" else "Clear API token",
+                                    tint = Color.White.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        IconButton(onClick = { isTokenVisible = !isTokenVisible }) {
+                            Icon(
+                                imageVector = if (isTokenVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = if (isAr) {
+                                    if (isTokenVisible) "إخفاء رمز الوصول" else "إظهار رمز الوصول"
+                                } else {
+                                    if (isTokenVisible) "Hide token" else "Show token"
+                                },
+                                tint = Color.White.copy(alpha = 0.5f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 },
                 colors = OutlinedTextFieldDefaults.colors(

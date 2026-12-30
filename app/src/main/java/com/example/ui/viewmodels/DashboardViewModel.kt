@@ -97,6 +97,8 @@ class DashboardViewModel(
     private var lastLoadedProviderState: com.example.core.model.ProviderAccessState? = null
     @Volatile
     private var lastLoadedDemoMode: Boolean? = null
+    @Volatile
+    private var lastLoadedSammConfigVersion: Int? = null
 
     fun setDashboardSortOption(sort: String) {
         _selectedSort.value = sort
@@ -204,9 +206,16 @@ class DashboardViewModel(
         }
     }
 
+    private fun resolveSammConfigVersion(): Int? =
+        try { prefs.sammConfigVersionFlow.value } catch (_: Exception) { null }
+
     fun refreshIfProviderStateChanged(isDemoOn: Boolean = prefs.getDemoMode()) {
         val currentProviderState = resolveProviderAccessState()
-        if (lastLoadedProviderState == currentProviderState && lastLoadedDemoMode == isDemoOn) {
+        val currentSammConfigVersion = resolveSammConfigVersion()
+        if (lastLoadedProviderState == currentProviderState &&
+            lastLoadedDemoMode == isDemoOn &&
+            lastLoadedSammConfigVersion == currentSammConfigVersion
+        ) {
             return
         }
         loadDashboardData()
@@ -243,6 +252,7 @@ class DashboardViewModel(
         val isDemo = prefs.getDemoMode()
         lastLoadedProviderState = providerState
         lastLoadedDemoMode = isDemo
+        lastLoadedSammConfigVersion = resolveSammConfigVersion()
 
         if (providerState == com.example.core.model.ProviderAccessState.NONE && !isDemo) {
             _isCredentialsEmpty.value = true
@@ -600,6 +610,7 @@ class DashboardViewModel(
         dashboardLoadGeneration.incrementAndGet()
         lastLoadedProviderState = null
         lastLoadedDemoMode = null
+        lastLoadedSammConfigVersion = null
         _balance.value = 0.0
         _prepaidNeeded.value = 0.0
         _prepaidNeededDays.value = 7

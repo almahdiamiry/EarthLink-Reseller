@@ -188,8 +188,9 @@ fun DashboardScreen(
     val prefs = remember { viewModel.prefs }
     val isDemoOn by prefs.demoModeFlow.collectAsStateWithLifecycle()
     val providerAccessState by prefs.providerAccessStateFlow.collectAsStateWithLifecycle()
+    val sammConfigVersion by prefs.sammConfigVersionFlow.collectAsStateWithLifecycle()
 
-    LaunchedEffect(isDemoOn, providerAccessState) {
+    LaunchedEffect(isDemoOn, providerAccessState, sammConfigVersion) {
         viewModel.refreshIfProviderStateChanged(isDemoOn)
     }
 
