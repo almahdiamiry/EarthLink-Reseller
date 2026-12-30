@@ -122,8 +122,12 @@ object SammConnectionEvaluator {
             val response = if (apiCall != null) {
                 apiCall(normalizedUrl, token!!.trim())
             } else {
-                val api = SammNetworkClient.createApiService(normalizedUrl, token!!.trim())
-                api.getMe()
+                val client = SammNetworkClient(normalizedUrl, token!!.trim())
+                try {
+                    client.apiService.getMe()
+                } finally {
+                    client.close()
+                }
             }
             mapResponseCode(response.code())
         } catch (e: Throwable) {

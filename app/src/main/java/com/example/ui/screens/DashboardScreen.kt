@@ -69,10 +69,33 @@ import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
 
+private val dashboardDateFormatCache = ThreadLocal.withInitial { HashMap<String, SimpleDateFormat>() }
+private val BAGHDAD_TZ: java.util.TimeZone = java.util.TimeZone.getTimeZone("Asia/Baghdad")
+private val UTC_TZ: java.util.TimeZone = java.util.TimeZone.getTimeZone("UTC")
+
+private fun cachedDashboardDateFormat(pattern: String): SimpleDateFormat {
+    val map = dashboardDateFormatCache.get()!!
+    return map.getOrPut(pattern) {
+        SimpleDateFormat(pattern, Locale.US).apply {
+            timeZone = if (pattern.endsWith("'Z'")) UTC_TZ else BAGHDAD_TZ
+        }
+    }
+}
+
+private data class DashboardPreparedRow(
+    val item: com.example.core.model.UserListItem,
+    val matchingAccount: com.example.core.model.LocalAccount?,
+    val expTimestamp: Long?,
+    val displaySortName: String,
+    val sortName: String,
+    val debtIqd: Double,
+    val isIdleHistoryOnly: Boolean
+)
+
 internal fun parseExpirationTimestamp(dateStr: String?): Long? {
     val cleanStr = sanitizePresentationDateString(dateStr) ?: return null
 
-    val baghdadTz = java.util.TimeZone.getTimeZone("Asia/Baghdad")
+    val baghdadTz = BAGHDAD_TZ
 
     try {
         val amPmMatch = AM_PM_REGEX.find(cleanStr)
@@ -158,10 +181,7 @@ internal fun parseExpirationTimestamp(dateStr: String?): Long? {
 
     for (pattern in fallbackPatterns) {
         try {
-            val sdf = SimpleDateFormat(pattern, Locale.US).apply {
-                timeZone = if (pattern.endsWith("'Z'")) java.util.TimeZone.getTimeZone("UTC") else baghdadTz
-            }
-            val parsed = sdf.parse(cleanStr)
+            val parsed = cachedDashboardDateFormat(pattern).parse(cleanStr)
             if (parsed != null) {
                 return parsed.time
             }
@@ -258,10 +278,14 @@ fun DashboardScreen(
         }
     }
 
-    // 1. FILTERING & SORTING VIA DERIVED STATE: Merge Live ISP Subscribers + Local/Legacy Accounts
-    val filteredList by remember(subscribers, localAccounts, localAccountMatcher, selectedStatusFilter, selectedSort, isSearchActive, searchQuery) {
+    // 1. FILTERING & SORTING VIA 3-STAGE DERIVED STATE:
+    //    Stage 1 (O(N)): Merge Live ISP Subscribers + Local/Legacy Accounts and precompute match/date/sort fields.
+    //    Stage 2: Status filter + sort using only precomputed fields (re-runs only on filter/sort/data change).
+    //    Stage 3: Idle history-only exclusion (when searchQuery is blank) + live search filter.
+    val preparedRows by remember(subscribers, localAccounts, localAccountMatcher) {
         derivedStateOf {
-            val mergedList = ArrayList<com.example.core.model.UserListItem>(subscribers.size + localAccounts.size)
+            val now = System.currentTimeMillis()
+            val merged = ArrayList<DashboardPreparedRow>(subscribers.size + localAccounts.size)
             val seenUsers = HashSet<String>()
             val seenAccountIds = HashSet<String>()
             val localAccountsByUsername = localAccounts.filter { !it.earthlinkUsername.isNullOrBlank() && !it.isHistoryOnlySubscriber }
@@ -271,6 +295,45 @@ fun DashboardScreen(
                 val u = s.userID?.trim()?.lowercase(Locale.US)
                 val p = s.originProvider
                 if (!u.isNullOrBlank() && p != null) subscriberKeys.add(Pair(p, u))
+            }
+
+            fun resolveDashboardMatch(u: com.example.core.model.UserListItem): com.example.core.model.LocalAccount? =
+                localAccountMatcher.findMatchingByUsername(u.userID, u.originProvider)
+                    ?: localAccountMatcher.findMatching(u)
+                    ?: if (u.isHistoryOnly) localAccountMatcher.findArchivedByUsername(u.userID, u.originProvider) else null
+
+            fun prepareRow(
+                item: com.example.core.model.UserListItem,
+                fallbackMatch: com.example.core.model.LocalAccount?,
+                precomputedExp: Long? = null,
+                hasPrecomputedExp: Boolean = false,
+                isIdleHistoryOnly: Boolean = false
+            ): DashboardPreparedRow {
+                val matchingAccount = resolveDashboardMatch(item) ?: fallbackMatch
+                val expTimestamp = if (hasPrecomputedExp && item.manualExpirationDate.isNullOrBlank() && item.accountExpirationDate.isNullOrBlank()) {
+                    precomputedExp
+                } else {
+                    val expStr = listOfNotNull(
+                        item.manualExpirationDate,
+                        item.accountExpirationDate,
+                        item.expirationDate,
+                        matchingAccount?.expiresAt
+                    ).firstOrNull { it.isNotBlank() && !it.equals("N/A", ignoreCase = true) && !it.equals("none", ignoreCase = true) }
+                    parseExpirationTimestamp(expStr)
+                }
+                val displaySortName = item.displayName?.takeIf { it.isNotBlank() }
+                    ?: matchingAccount?.displayName?.takeIf { it.isNotBlank() }
+                    ?: item.customerName?.takeIf { it.isNotBlank() }
+                    ?: item.userID
+                return DashboardPreparedRow(
+                    item = item,
+                    matchingAccount = matchingAccount,
+                    expTimestamp = expTimestamp,
+                    displaySortName = displaySortName,
+                    sortName = displaySortName.trim().lowercase(Locale.getDefault()),
+                    debtIqd = matchingAccount?.debtIqd ?: 0.0,
+                    isIdleHistoryOnly = isIdleHistoryOnly
+                )
             }
 
             // 1. Add live ISP / demo subscribers
@@ -297,7 +360,7 @@ fun DashboardScreen(
                 } else {
                     sub
                 }
-                mergedList.add(effectiveSub)
+                merged.add(prepareRow(effectiveSub, matchingAccount))
                 matchingAccount?.let { acc ->
                     seenAccountIds.add(acc.id)
                     acc.earthlinkUsername?.let {
@@ -315,20 +378,19 @@ fun DashboardScreen(
                 }
                 seenAccountIds.add(acc.id)
                 // Idle history-only rows (archived, nothing owed, no pre-paid credit) are
-                // display noise while browsing and drop out of the list; during an active
-                // search they merge back in, so their payment history stays reachable.
+                // retained here with a flag so Stage 3 hides them while browsing and restores
+                // them during search without re-running merge/date-parsing/sort.
                 val isIdleHistoryOnly = acc.isHistoryOnlySubscriber &&
                     acc.debtIqd == 0.0 && acc.advanceIqd == 0.0
-                if (isIdleHistoryOnly && searchQuery.isBlank()) continue
 
+                val precomputedExp = if (acc.expiresAt != null) parseExpirationTimestamp(acc.expiresAt) else null
                 val item = com.example.core.model.UserListItem(
                     userIndexLower = acc.id.hashCode(),
                     userIDLower = acc.earthlinkUsername ?: "local_${acc.id}",
                     customerNameLower = acc.displayName.ifBlank { acc.earthlinkUsername ?: "Unknown" },
                     mobileNumberLower = acc.phone1,
                     accountStatusLower = if (acc.expiresAt != null) {
-                        val expTime = parseExpirationTimestamp(acc.expiresAt)
-                        if (expTime != null && expTime < System.currentTimeMillis()) "Expired" else "Active"
+                        if (precomputedExp != null && precomputedExp < now) "Expired" else "Active"
                     } else "Active",
                     expirationDateLower = acc.expiresAt ?: "",
                     displayNameLower = acc.displayName,
@@ -336,32 +398,27 @@ fun DashboardScreen(
                     originProvider = acc.operationProvider,
                     isHistoryOnly = acc.isHistoryOnlySubscriber
                 )
-                mergedList.add(item)
+                merged.add(
+                    prepareRow(
+                        item = item,
+                        fallbackMatch = acc,
+                        precomputedExp = precomputedExp,
+                        hasPrecomputedExp = true,
+                        isIdleHistoryOnly = isIdleHistoryOnly
+                    )
+                )
             }
 
-            val baseList = mergedList
+            merged
+        }
+    }
 
-
+    val sortedRows by remember(preparedRows, selectedStatusFilter, selectedSort) {
+        derivedStateOf {
             val now = System.currentTimeMillis()
-            val resolveDashboardMatch: (com.example.core.model.UserListItem) -> com.example.core.model.LocalAccount? = { u ->
-                localAccountMatcher.findMatchingByUsername(u.userID, u.originProvider)
-                    ?: localAccountMatcher.findMatching(u)
-                    ?: if (u.isHistoryOnly) localAccountMatcher.findArchivedByUsername(u.userID, u.originProvider) else null
-            }
-
-            var list = baseList.filter { user ->
-                val matchingAccount = resolveDashboardMatch(user)
-                // Archived rows with debt/prepaid are never dropped (user decision 2a); they
-                // bucket by their own dates below like every other row. Idle history-only
-                // rows were already excluded above while browsing.
-
-                val expStr = listOfNotNull(
-                    user.manualExpirationDate,
-                    user.accountExpirationDate,
-                    user.expirationDate,
-                    matchingAccount?.expiresAt
-                ).firstOrNull { it.isNotBlank() && !it.equals("N/A", ignoreCase = true) && !it.equals("none", ignoreCase = true) }
-                val expTimestamp = parseExpirationTimestamp(expStr)
+            val statusFiltered = preparedRows.filter { row ->
+                val user = row.item
+                val expTimestamp = row.expTimestamp
                 val statusClean = user.accountStatus?.trim()?.lowercase(Locale.US) ?: ""
 
                 val isSuspended = SubscriberDisplayRules.isSuspended(statusClean)
@@ -390,73 +447,50 @@ fun DashboardScreen(
                 }
             }
 
-            list = when (selectedSort) {
-                "الاسم" -> list.sortedWith(
-                    compareBy<com.example.core.model.UserListItem> { user ->
-                        val matchingAccount = resolveDashboardMatch(user)
-                        val name = user.displayName?.takeIf { it.isNotBlank() }
-                            ?: matchingAccount?.displayName?.takeIf { it.isNotBlank() }
-                            ?: user.customerName?.takeIf { it.isNotBlank() }
-                            ?: user.userID
-                        name.trim().lowercase(Locale.getDefault())
-                    }.thenBy { it.userID }
+            when (selectedSort) {
+                "الاسم" -> statusFiltered.sortedWith(
+                    compareBy<DashboardPreparedRow> { it.sortName }
+                        .thenBy { it.item.userID }
                 )
-                "الدين", "دين المشترك" -> list.sortedWith(
-                    compareByDescending<com.example.core.model.UserListItem> { user ->
-                        val matchingAccount = resolveDashboardMatch(user)
-                        matchingAccount?.debtIqd ?: 0.0
-                    }.thenBy { user ->
-                        val matchingAccount = resolveDashboardMatch(user)
-                        user.displayName?.takeIf { it.isNotBlank() }
-                            ?: matchingAccount?.displayName?.takeIf { it.isNotBlank() }
-                            ?: user.customerName?.takeIf { it.isNotBlank() }
-                            ?: user.userID
-                    }.thenBy { it.userID }
+                "الدين", "دين المشترك" -> statusFiltered.sortedWith(
+                    compareByDescending<DashboardPreparedRow> { it.debtIqd }
+                        .thenBy { it.displaySortName }
+                        .thenBy { it.item.userID }
                 )
-                "نهاية الاشتراك" -> list.sortedWith(
-                    compareBy<com.example.core.model.UserListItem> { user ->
-                        val matchingAccount = resolveDashboardMatch(user)
-                        val expStr = listOfNotNull(
-                            user.manualExpirationDate,
-                            user.accountExpirationDate,
-                            user.expirationDate,
-                            matchingAccount?.expiresAt
-                        ).firstOrNull { it.isNotBlank() && !it.equals("N/A", ignoreCase = true) && !it.equals("none", ignoreCase = true) }
-                        parseExpirationTimestamp(expStr) ?: Long.MAX_VALUE
-                    }.thenBy { user ->
-                        val matchingAccount = resolveDashboardMatch(user)
-                        user.displayName?.takeIf { it.isNotBlank() }
-                            ?: matchingAccount?.displayName?.takeIf { it.isNotBlank() }
-                            ?: user.customerName?.takeIf { it.isNotBlank() }
-                            ?: user.userID
-                    }.thenBy { it.userID }
+                "نهاية الاشتراك" -> statusFiltered.sortedWith(
+                    compareBy<DashboardPreparedRow> { it.expTimestamp ?: Long.MAX_VALUE }
+                        .thenBy { it.displaySortName }
+                        .thenBy { it.item.userID }
                 )
-                else -> list.sortedWith(
-                    compareBy<com.example.core.model.UserListItem> { user ->
-                        val matchingAccount = resolveDashboardMatch(user)
-                        val expStr = listOfNotNull(
-                            user.manualExpirationDate,
-                            user.accountExpirationDate,
-                            user.expirationDate,
-                            matchingAccount?.expiresAt
-                        ).firstOrNull { it.isNotBlank() && !it.equals("N/A", ignoreCase = true) && !it.equals("none", ignoreCase = true) }
-                        parseExpirationTimestamp(expStr) ?: Long.MAX_VALUE
-                    }.thenBy { it.userID }
+                else -> statusFiltered.sortedWith(
+                    compareBy<DashboardPreparedRow> { it.expTimestamp ?: Long.MAX_VALUE }
+                        .thenBy { it.item.userID }
                 )
             }
+        }
+    }
 
-            if (isSearchActive && searchQuery.isNotEmpty()) {
+    val filteredList by remember(sortedRows, isSearchActive, searchQuery) {
+        derivedStateOf {
+            val baseRows = if (searchQuery.isBlank()) {
+                sortedRows.filterNot { it.isIdleHistoryOnly }
+            } else {
+                sortedRows
+            }
+            val resultRows = if (isSearchActive && searchQuery.isNotEmpty()) {
                 val q = searchQuery.trim().lowercase(Locale.getDefault())
-                list = list.filter { user ->
+                baseRows.filter { row ->
+                    val user = row.item
                     user.userIndex.toString().contains(q) ||
-                    user.userID.lowercase(Locale.getDefault()).contains(q) ||
-                    user.customerName?.lowercase(Locale.getDefault())?.contains(q) == true ||
-                    user.displayName?.lowercase(Locale.getDefault())?.contains(q) == true ||
-                    user.mobileNumber?.lowercase(Locale.getDefault())?.contains(q) == true
+                        user.userID.lowercase(Locale.getDefault()).contains(q) ||
+                        user.customerName?.lowercase(Locale.getDefault())?.contains(q) == true ||
+                        user.displayName?.lowercase(Locale.getDefault())?.contains(q) == true ||
+                        user.mobileNumber?.lowercase(Locale.getDefault())?.contains(q) == true
                 }
+            } else {
+                baseRows
             }
-
-            list
+            resultRows.map { it.item }
         }
     }
 
@@ -774,7 +808,10 @@ fun DashboardScreen(
                     EmptyStateView(message = if (lang == "ar") "لا توجد نتائج مطابقة للتصفية الحالية." else "No results match current filter.")
                 }
             } else {
-                items(filteredList) { user ->
+                items(
+                    items = filteredList,
+                    key = { "${it.originProvider ?: "E"}_${it.userID}" }
+                ) { user ->
                     ArabicSubscriberCard(
                         user = user,
                         localAccounts = localAccounts,

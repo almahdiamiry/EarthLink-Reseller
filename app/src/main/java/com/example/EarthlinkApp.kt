@@ -50,7 +50,7 @@ class EarthlinkApp : Application() {
     val localLedgerRepository: LocalLedgerRepository by lazy { LocalLedgerRepositoryImpl(database, database.localLedgerEntryDao(), database.localAccountDao(), database.syncOutboxDao()) }
     val utowerImportRepository: UtowerImportRepository by lazy { UtowerImportRepositoryImpl(this, database, database.importBatchDao(), database.localAccountDao(), database.localLedgerEntryDao(), database.syncOutboxDao(), auditRepository) }
 
-    val syncRepository: SyncRepository by lazy {
+    private val syncRepositoryLazy = lazy<SyncRepository> {
         SyncRepositoryImpl(
             context = this,
             appDatabase = database,
@@ -64,10 +64,34 @@ class EarthlinkApp : Application() {
         )
     }
 
+    val syncRepository: SyncRepository
+        get() = syncRepositoryLazy.value
+
+    private var startedActivityCount = 0
+
     val auditRepository: AuditRepository by lazy { AuditRepositoryImpl(database, database.auditLogDao(), database.syncOutboxDao(), syncRepository, preferenceManager) }
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
+            override fun onActivityStarted(activity: android.app.Activity) {
+                if (startedActivityCount == 0 && syncRepositoryLazy.isInitialized()) {
+                    (syncRepositoryLazy.value as? SyncRepositoryImpl)?.resumeRealtimeSyncForForeground()
+                }
+                startedActivityCount++
+            }
+            override fun onActivityResumed(activity: android.app.Activity) {}
+            override fun onActivityPaused(activity: android.app.Activity) {}
+            override fun onActivityStopped(activity: android.app.Activity) {
+                startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                if (startedActivityCount == 0 && !activity.isChangingConfigurations && syncRepositoryLazy.isInitialized()) {
+                    (syncRepositoryLazy.value as? SyncRepositoryImpl)?.pauseRealtimeSyncForBackground()
+                }
+            }
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+            override fun onActivityDestroyed(activity: android.app.Activity) {}
+        })
         ExpiryNotificationManager.registerNotificationChannel(this)
 
         // Initialize Firebase synchronously on the main thread to ensure dependencies are ready

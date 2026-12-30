@@ -39,6 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added R8-safe `VERSION_NAME`, `VERSION_CODE`, `formatVersionDisplay`, and `VERSION_DISPLAY` accessors to `AppBuildConfig`.
 - Added a compact clear (`X`) button inside the SAMM API Token input (`SammSettingsSection.kt`) so the token can be cleared and replaced without wiping the Server URL.
 
+### Changed
+- **Performance & Battery Optimization:**
+  - Paused Firestore realtime snapshot listeners when the app moves to background and resumed on foreground via `ActivityLifecycleCallbacks` in `EarthlinkApp.kt` and `SyncRepositoryImpl.kt`.
+  - Updated periodic background `SyncWorker` schedule from 15 minutes to 30 minutes with `setRequiresBatteryNotLow(true)` and `ExistingPeriodicWorkPolicy.UPDATE`.
+  - Replaced whole-file `readBytes()`/`writeBytes()` AES-GCM backup encryption and decryption in `BackupManager.kt` with 8 KB streaming cipher I/O (`streamCipherFile`) and cleaned up partial plaintext temp files on decryption failure.
+  - Added `ThreadLocal<HashMap<String, SimpleDateFormat>>` caches in `SubscriberDisplayRules.kt`, `DashboardScreen.kt`, and `SharedComponents.kt` to avoid repeated formatter allocations.
+  - Refactored `DashboardScreen` subscriber filtering/sorting into a 3-stage `remember` pipeline with precomputed match/date/sort fields and stable `LazyColumn` keys; added occurrence-suffixed duplicate-safe composite keys on `SearchScreen` and `StatusSubscribersScreen`.
+  - Eliminated leaked `OkHttpClient` instances by reusing a lazy `refreshOkHttpClient` in `EarthlinkNetwork.kt`, adding `SammNetworkClient.close()`, closing temporary test clients in `SammSettingsSection.kt`, and closing replaced/invalidated clients in `SasGatewayRouter.kt`.
+
 ### Fixed
 - Dashboard now automatically reloads live subscribers when SAMM API token or server URL changes (`sammConfigVersionFlow`), even when `ProviderAccessState` remains unchanged, without requiring an app restart.
 

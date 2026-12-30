@@ -121,9 +121,7 @@ object BackupManager {
 
                     val tempEncryptedDbFile = File(tempPlainDbFile.parentFile, "temp_enc_$timeStamp.db")
                     try {
-                        val inputBytes = tempPlainDbFile.readBytes()
-                        val encryptedBytes = cipher.doFinal(inputBytes)
-                        tempEncryptedDbFile.writeBytes(encryptedBytes)
+                        streamCipherFile(cipher, tempPlainDbFile, tempEncryptedDbFile)
                         addFileToZip(zos, tempEncryptedDbFile, DB_NAME)
                     } finally {
                         if (tempEncryptedDbFile.exists()) tempEncryptedDbFile.delete()
@@ -1351,12 +1349,11 @@ object BackupManager {
                                         val gcmSpec = javax.crypto.spec.GCMParameterSpec(128, iv)
                                         cipher.init(javax.crypto.Cipher.DECRYPT_MODE, keySpec, gcmSpec)
 
-                                        val inputBytes = tempEncFile.readBytes()
-                                        val decryptedBytes = cipher.doFinal(inputBytes)
-                                        tempDb.writeBytes(decryptedBytes)
+                                        streamCipherFile(cipher, tempEncFile, tempDb)
                                         isPlaintextSqlite = true
                                     } catch (e: Exception) {
                                         if (e is kotlinx.coroutines.CancellationException) throw e
+                                        if (tempDb.exists()) tempDb.delete()
                                         Log.e(TAG, "AES-GCM Decryption of database file failed: ${e.message}")
                                         return@withOperation false
                                     } finally {
@@ -1578,6 +1575,29 @@ object BackupManager {
             // Safe fallback
         }
         return false
+    }
+
+    private fun streamCipherFile(
+        cipher: javax.crypto.Cipher,
+        inputFile: File,
+        outputFile: File
+    ) {
+        FileInputStream(inputFile).use { fis ->
+            FileOutputStream(outputFile).use { fos ->
+                val buffer = ByteArray(8192)
+                var bytesRead: Int
+                while (fis.read(buffer).also { bytesRead = it } != -1) {
+                    val out = cipher.update(buffer, 0, bytesRead)
+                    if (out != null && out.isNotEmpty()) {
+                        fos.write(out)
+                    }
+                }
+                val finalBytes = cipher.doFinal()
+                if (finalBytes != null && finalBytes.isNotEmpty()) {
+                    fos.write(finalBytes)
+                }
+            }
+        }
     }
 
     private fun addFileToZip(zos: ZipOutputStream, file: File, entryName: String) {

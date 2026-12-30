@@ -171,13 +171,23 @@ fun StatusSubscribersScreen(
                         )
                     }
                 } else {
+                    val keyedDisplayList = remember(displayList) {
+                        val seen = HashMap<String, Int>(displayList.size)
+                        displayList.map { user ->
+                            val base = "${user.originProvider ?: "E"}_${user.userIndex}_${user.userID}"
+                            val count = (seen[base] ?: 0) + 1
+                            seen[base] = count
+                            val key = if (count == 1) base else "$base#$count"
+                            key to user
+                        }
+                    }
                     LazyColumn(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(displayList, key = { it.userID }) { user ->
+                        items(keyedDisplayList, key = { it.first }) { (_, user) ->
                             if (filter == DashboardStatusFilter.ONLINE) {
                                 OnlineSubscriberCard(
                                     user = user,

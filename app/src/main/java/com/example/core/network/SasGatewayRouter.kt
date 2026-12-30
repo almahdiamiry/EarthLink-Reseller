@@ -40,6 +40,8 @@ class SasGatewayRouter(
         this.cachedSammGateway = sammAdapter
     }
     @Volatile
+    private var cachedSammClient: SammNetworkClient? = null
+    @Volatile
     private var cachedSammGateway: SasGateway? = null
     @Volatile
     private var cachedConfigVersion: Int? = null
@@ -104,9 +106,18 @@ class SasGatewayRouter(
             return cached
         }
 
-        val gateway = sammGatewayFactory?.invoke(baseUrl, token)
-            ?: SammGatewayImpl(SammNetworkClient.createApiService(baseUrl, token))
+        val oldClient = cachedSammClient
+        val (newClient, gateway) = if (sammGatewayFactory != null) {
+            null to sammGatewayFactory.invoke(baseUrl, token)
+        } else {
+            val client = SammNetworkClient(baseUrl, token)
+            client to SammGatewayImpl(client.apiService)
+        }
 
+        if (oldClient !== newClient) {
+            oldClient?.close()
+        }
+        cachedSammClient = newClient
         cachedSammGateway = gateway
         cachedConfigVersion = currentVersion
         cachedBaseUrl = baseUrl
@@ -117,6 +128,8 @@ class SasGatewayRouter(
     @Synchronized
     fun invalidateSammCache() {
         if (preferenceManager != null) {
+            cachedSammClient?.close()
+            cachedSammClient = null
             cachedSammGateway = null
             cachedConfigVersion = null
             cachedBaseUrl = null

@@ -235,15 +235,9 @@ class NetworkClient(
     @androidx.annotation.VisibleForTesting
     internal var tokenRefresherForTest: (() -> String?)? = null
 
-    private fun refreshEarthlinkToken(isGoogleUser: Boolean = true): String? {
-        val testRefresher = tokenRefresherForTest
-        if (testRefresher != null) return testRefresher.invoke()
-        val username = prefManager.getIspAdminUsername()?.takeIf { it.isNotBlank() } ?: prefManager.getUsername()
-        val password = prefManager.getIspAdminPassword()?.takeIf { it.isNotBlank() } ?: prefManager.getPassword()
-        if (username.isNullOrEmpty() || password.isNullOrEmpty()) return null
-        
-        // Use a separate client without authInterceptor to avoid infinite recursion
-        val client = OkHttpClient.Builder()
+    // Reused separate client without authInterceptor to avoid infinite recursion and thread/pool leaks
+    private val refreshOkHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
@@ -251,6 +245,14 @@ class NetworkClient(
             .followSslRedirects(false)
             .addInterceptor(loggingInterceptor)
             .build()
+    }
+
+    private fun refreshEarthlinkToken(isGoogleUser: Boolean = true): String? {
+        val testRefresher = tokenRefresherForTest
+        if (testRefresher != null) return testRefresher.invoke()
+        val username = prefManager.getIspAdminUsername()?.takeIf { it.isNotBlank() } ?: prefManager.getUsername()
+        val password = prefManager.getIspAdminPassword()?.takeIf { it.isNotBlank() } ?: prefManager.getPassword()
+        if (username.isNullOrEmpty() || password.isNullOrEmpty()) return null
 
         val formBody = FormBody.Builder()
             .add("username", username)
@@ -267,7 +269,7 @@ class NetworkClient(
             .build()
 
         return try {
-            client.newCall(request).execute().use { response ->
+            refreshOkHttpClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     val bodyString = response.body?.string() ?: return null
                     val adapter = moshi.adapter(LoginResponse::class.java)

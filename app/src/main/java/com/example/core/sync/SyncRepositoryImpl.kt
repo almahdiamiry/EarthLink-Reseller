@@ -123,7 +123,9 @@ class SyncRepositoryImpl(
                     if (_syncState.value == SyncStatusState.AUTH_REQUIRED) {
                         _syncState.value = SyncStatusState.IDLE
                     }
-                    startRealtimeSync(user.uid)
+                    if (isAppInForeground) {
+                        startRealtimeSync(user.uid)
+                    }
                     triggerSettingsSync(user.uid, "auth_state_changed")
                 }
             }
@@ -237,9 +239,10 @@ class SyncRepositoryImpl(
         fun setupPeriodicSync(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
+                .setRequiresBatteryNotLow(true)
                 .build()
 
-            val periodicRequest = PeriodicWorkRequestBuilder<SyncWorker>(15, java.util.concurrent.TimeUnit.MINUTES)
+            val periodicRequest = PeriodicWorkRequestBuilder<SyncWorker>(30, java.util.concurrent.TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, java.util.concurrent.TimeUnit.MINUTES)
                 .build()
@@ -247,7 +250,7 @@ class SyncRepositoryImpl(
             try {
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                     "firebase_periodic_sync",
-                    ExistingPeriodicWorkPolicy.KEEP,
+                    ExistingPeriodicWorkPolicy.UPDATE,
                     periodicRequest
                 )
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e;
@@ -889,6 +892,8 @@ class SyncRepositoryImpl(
     }
 
     @Volatile
+    private var isAppInForeground = true
+    @Volatile
     private var isRealtimeSyncActive = false
     @Volatile
     private var activeSyncUid: String? = null
@@ -1016,6 +1021,19 @@ class SyncRepositoryImpl(
                 auditListener?.remove()
                 auditListener = null
             }
+        }
+    }
+
+    fun pauseRealtimeSyncForBackground() {
+        isAppInForeground = false
+        stopRealtimeSync()
+    }
+
+    fun resumeRealtimeSyncForForeground() {
+        isAppInForeground = true
+        val user = auth?.currentUser
+        if (user != null && !user.isAnonymous) {
+            startRealtimeSync(user.uid)
         }
     }
 

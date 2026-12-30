@@ -14,6 +14,19 @@ import java.util.TimeZone
 object SubscriberDisplayRules {
 
     private val BAGHDAD: TimeZone = TimeZone.getTimeZone("Asia/Baghdad")
+    private val UTC: TimeZone = TimeZone.getTimeZone("UTC")
+    private val dateFormatCache = ThreadLocal.withInitial { HashMap<String, SimpleDateFormat>() }
+
+    private fun cachedFormat(pattern: String, zone: TimeZone, lenient: Boolean = false): SimpleDateFormat {
+        val key = "$pattern|${zone.id}|$lenient"
+        val map = dateFormatCache.get()!!
+        return map.getOrPut(key) {
+            SimpleDateFormat(pattern, Locale.US).apply {
+                isLenient = lenient
+                timeZone = zone
+            }
+        }
+    }
 
     /**
      * Renders a provider expiry as a short Baghdad-local stamp: `yyyy-MM-dd h:mm a`.
@@ -28,9 +41,7 @@ object SubscriberDisplayRules {
         if (text.isEmpty() || text.equals("N/A", ignoreCase = true)) return null
 
         parseInstantMillis(text)?.let { millis ->
-            val out = SimpleDateFormat("yyyy-MM-dd h:mm a", Locale.US)
-            out.timeZone = BAGHDAD
-            return out.format(Date(millis))
+            return cachedFormat("yyyy-MM-dd h:mm a", BAGHDAD).format(Date(millis))
         }
 
         // Unparseable: hand back a trimmed raw value rather than nothing, so the operator still
@@ -56,11 +67,10 @@ object SubscriberDisplayRules {
             return parseWith(text, "yyyy-MM-dd HH:mm:ss", BAGHDAD)
         }
 
-        val utc = TimeZone.getTimeZone("UTC")
         // Each family is matched in full before parsing: SimpleDateFormat.parse happily accepts a
         // prefix, which would silently mis-read one wire shape as another.
-        if (ISO_OFFSET.matches(text)) return parseWith(text, "yyyy-MM-dd'T'HH:mm:ssXXX", utc)
-        if (ISO_PLAIN.matches(text)) return parseWith(text, "yyyy-MM-dd'T'HH:mm:ss", utc)
+        if (ISO_OFFSET.matches(text)) return parseWith(text, "yyyy-MM-dd'T'HH:mm:ssXXX", UTC)
+        if (ISO_PLAIN.matches(text)) return parseWith(text, "yyyy-MM-dd'T'HH:mm:ss", UTC)
         return null
     }
 
@@ -146,10 +156,7 @@ object SubscriberDisplayRules {
     }
 
     private fun parseWith(text: String, pattern: String, zone: TimeZone): Long? = try {
-        val fmt = SimpleDateFormat(pattern, Locale.US)
-        fmt.isLenient = false
-        fmt.timeZone = zone
-        fmt.parse(text)?.time
+        cachedFormat(pattern, zone, lenient = false).parse(text)?.time
     } catch (_: Exception) {
         null
     }

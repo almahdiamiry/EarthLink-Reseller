@@ -208,8 +208,18 @@ fun SearchScreen(
                 }
             }
         } else {
+            val keyedUsers = remember(users) {
+                val seen = HashMap<String, Int>(users.size)
+                users.map { user ->
+                    val base = "${user.originProvider ?: "E"}_${user.userIndex}_${user.userID}"
+                    val count = (seen[base] ?: 0) + 1
+                    seen[base] = count
+                    val key = if (count == 1) base else "$base#$count"
+                    key to user
+                }
+            }
             LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(users, key = { it.userID }) { user ->
+                items(keyedUsers, key = { it.first }) { (_, user) ->
                     ArabicSubscriberCard(
                         user = user,
                         localAccounts = emptyList(),

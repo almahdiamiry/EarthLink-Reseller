@@ -206,6 +206,19 @@ fun EmptyStateView(
     }
 }
 
+private val sharedBaghdadDateFormatCache = ThreadLocal.withInitial { HashMap<String, SimpleDateFormat>() }
+private val SHARED_BAGHDAD_TZ: java.util.TimeZone = java.util.TimeZone.getTimeZone("Asia/Baghdad")
+
+private fun cachedSharedDateFormat(pattern: String): SimpleDateFormat {
+    val map = sharedBaghdadDateFormatCache.get()!!
+    return map.getOrPut(pattern) {
+        SimpleDateFormat(pattern, Locale.US).apply {
+            timeZone = SHARED_BAGHDAD_TZ
+            isLenient = false
+        }
+    }
+}
+
 fun getRemainingTime(expirationDateStr: String?, activeDaysLeftStr: String? = null, lang: String? = "ar", accountStatus: String? = null): String {
     // Robust parser for activeDaysLeftStr
     fun parseActiveDaysLeft(rawStr: String): Pair<Long, Long>? {
@@ -429,10 +442,7 @@ fun getRemainingTime(expirationDateStr: String?, activeDaysLeftStr: String? = nu
             )
             for (fmt in formats) {
                 try {
-                    val sdf = SimpleDateFormat(fmt, Locale.US)
-                    sdf.timeZone = baghdadTz
-                    sdf.isLenient = false
-                    val parsed = sdf.parse(sanitizedExpirationStr)
+                    val parsed = cachedSharedDateFormat(fmt).parse(sanitizedExpirationStr)
                     if (parsed != null) {
                         expireDate = parsed
                         

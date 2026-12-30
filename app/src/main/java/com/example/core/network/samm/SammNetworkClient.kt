@@ -31,6 +31,14 @@ class SammNetworkClient(
     val retrofit: Retrofit = createRetrofit(normalizedBaseUrl, okHttpClient, moshi)
     val apiService: SammApiService = retrofit.create(SammApiService::class.java)
 
+    /** Releases idle sockets and shuts down the OkHttp dispatcher executor threads. */
+    fun close() {
+        try {
+            okHttpClient.connectionPool.evictAll()
+            okHttpClient.dispatcher.executorService.shutdown()
+        } catch (_: Throwable) {}
+    }
+
     companion object {
 
         private val JSON_SENSITIVE = "\"([^\"]*?(?:password|Password|NewPassword|secret|token|Authorization|bearer)[^\"]*?)\"\\s*:\\s*(?:\"[^\"]*\"|[^,\\}\\s]+)".toRegex(RegexOption.IGNORE_CASE)

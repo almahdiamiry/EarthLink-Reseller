@@ -43,7 +43,12 @@ Every AI agent and maintainer working in this repository MUST follow this rule w
 ## 4. One Bump Per Release (Anti-Inflation)
 
 - Bump **once** per finalized, releaseable change set — **not** on every intermediate WIP commit.
-- If `HEAD` already bumped `versionCode`/`versionName` for the current unreleased batch and scope grows before cutting the APK (for example, a `PATCH` fix turns into a `MINOR` feature), upgrade the `versionName` tier (`X.Y.(Z+1)` → `X.(Y+1).0`) **without** double-incrementing `versionCode`.
+- Before bumping, check whether the current `versionName` in `app/build.gradle.kts` has already been tagged/released:
+  ```powershell
+  git tag -l "v<versionName>"
+  ```
+  - **Tag exists** (already released): you **must** bump `versionName` (per §2) and increment `versionCode` by **`+1`**, and create a new `## [X.Y.Z] (code N) - YYYY-MM-DD` section in `CHANGELOG.md`.
+  - **Tag does NOT exist** (current batch is still unreleased and was already bumped above the last released build): **reuse** the current `versionCode` and append changes under its `## [X.Y.Z]` section in `CHANGELOG.md` — **do not** double-increment `versionCode`. If scope grew before cutting the APK (for example, a `PATCH` fix turns into a `MINOR` feature), upgrade the `versionName` tier (`X.Y.(Z+1)` → `X.(Y+1).0`) without double-incrementing `versionCode`. Once the Release APK is built, create the annotated local tag `vX.Y.Z` (§5.5).
 
 ---
 
