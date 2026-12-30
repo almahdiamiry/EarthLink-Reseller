@@ -310,6 +310,7 @@ enum class SyncStatusState {
 
 interface AuditRepository {
     fun getAuditLogs(): Flow<List<AuditLog>>
+    fun getRecentAuditLogs(limit: Int = 500): Flow<List<AuditLog>> = getAuditLogs()
     suspend fun logAction(
         action: String,
         entityType: String?,

@@ -51,7 +51,13 @@ class LocalAutoBackupWorker(
                 return
             }
 
+            val constraints = Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .setRequiresStorageNotLow(true)
+                .build()
+
             val request = PeriodicWorkRequestBuilder<LocalAutoBackupWorker>(1, TimeUnit.DAYS)
+                .setConstraints(constraints)
                 .setBackoffCriteria(
                     BackoffPolicy.EXPONENTIAL,
                     WorkRequest.MIN_BACKOFF_MILLIS,
@@ -61,7 +67,7 @@ class LocalAutoBackupWorker(
 
             workManager.enqueueUniquePeriodicWork(
                 WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
             Log.i("LocalAutoBackupWorker", "Scheduled daily local auto backup work.")

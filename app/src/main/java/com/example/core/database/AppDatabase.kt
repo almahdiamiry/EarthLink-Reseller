@@ -453,6 +453,9 @@ interface AuditLogDao {
     @Query("SELECT * FROM audit_log ORDER BY createdAt DESC")
     fun getAll(): Flow<List<AuditLog>>
 
+    @Query("SELECT * FROM audit_log ORDER BY createdAt DESC LIMIT :limit")
+    fun getRecentFlow(limit: Int): Flow<List<AuditLog>>
+
     @Query("SELECT * FROM audit_log ORDER BY createdAt DESC")
     suspend fun getAllSync(): List<AuditLog>
 

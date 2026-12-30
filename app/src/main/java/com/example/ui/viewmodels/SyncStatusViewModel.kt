@@ -33,7 +33,7 @@ class SyncStatusViewModel(
     private val _failedCount = MutableStateFlow(0)
     val failedCount = _failedCount.asStateFlow()
 
-    val auditLogs = audit.getAuditLogs().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val auditLogs = audit.getRecentAuditLogs(500).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _isSyncingProgress = MutableStateFlow(false)
     val isSyncingProgress = _isSyncingProgress.asStateFlow()

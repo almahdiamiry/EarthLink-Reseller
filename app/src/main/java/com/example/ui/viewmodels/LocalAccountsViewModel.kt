@@ -59,9 +59,14 @@ class LocalAccountsViewModel(
     private val _batchResult = MutableStateFlow<BatchProviderResult?>(null)
     val batchResult = _batchResult.asStateFlow()
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private val debouncedSearchQuery: Flow<String> = _searchQuery
+        .debounce { query -> if (query.isBlank()) 0L else 200L }
+        .distinctUntilChanged()
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val totalMatchingCount = combine(
-        _searchQuery,
+        debouncedSearchQuery,
         _filterDebt,
         _filterAdvance,
         _filterNoUsername,
@@ -73,7 +78,7 @@ class LocalAccountsViewModel(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val filteredAccounts = combine(
-        _searchQuery,
+        debouncedSearchQuery,
         _filterDebt,
         _filterAdvance,
         _filterNoUsername,

@@ -30,6 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.75.1] (code 76) - 2026-12-30
+
+### Changed
+- Debounced local account search input (`200 ms`, immediate on clear) in `LocalAccountsViewModel` to avoid running two SQLite queries on every keystroke.
+- Added `setRequiresBatteryNotLow(true)` and `setRequiresStorageNotLow(true)` constraints with `ExistingPeriodicWorkPolicy.UPDATE` to `LocalAutoBackupWorker`.
+- Capped Sync Status audit log display query to the most recent 500 entries (`AuditRepository.getRecentAuditLogs(500)`) while preserving full stored audit history in SQLite.
+
+---
+
 ## [1.75.0] (code 75) - 2026-12-30
 
 ### Added

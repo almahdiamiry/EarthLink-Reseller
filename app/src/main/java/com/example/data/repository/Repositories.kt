@@ -3676,6 +3676,9 @@ class AuditRepositoryImpl(
 
     override fun getAuditLogs(): Flow<List<AuditLog>> = auditDao.getAll().distinctUntilChanged()
 
+    override fun getRecentAuditLogs(limit: Int): Flow<List<AuditLog>> =
+        auditDao.getRecentFlow(limit).distinctUntilChanged()
+
     override suspend fun logAction(
         action: String,
         entityType: String?,
