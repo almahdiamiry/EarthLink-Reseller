@@ -282,3 +282,64 @@ data class SammPriceListResponse(
     @Json(name = "branch_id") val branchId: Int? = null,
     @Json(name = "plans") val plans: List<SammPriceListPlanDto>? = null
 )
+
+@JsonClass(generateAdapter = true)
+data class CoaQueuedResponse(
+    @Json(name = "queued") val queued: Boolean = false,
+    @Json(name = "message") val message: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class CustomerExtendRequest(
+    @Json(name = "days") val days: Int,
+    @Json(name = "invoice") val invoice: String = "none",
+    @Json(name = "payment") val payment: String = "unpaid"
+)
+
+@JsonClass(generateAdapter = true)
+data class CustomerExtendResponse(
+    @Json(name = "id") val id: Int,
+    @Json(name = "username") val username: String? = null,
+    @Json(name = "plan_id") val planId: Int? = null,
+    @Json(name = "expiration_date") val expirationDate: String? = null,
+    @Json(name = "invoice_ids") val invoiceIds: List<Int>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class UsageTotalsDto(
+    @Json(name = "up") val up: Long? = null,
+    @Json(name = "down") val down: Long? = null,
+    @Json(name = "secs") val secs: Long? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class CustomerUsageResponse(
+    @Json(name = "customer_id") val customerId: Int? = null,
+    @Json(name = "username") val username: String? = null,
+    @Json(name = "today") val today: UsageTotalsDto? = null,
+    @Json(name = "totals") val totals: UsageTotalsDto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class WirelessStationDto(
+    @Json(name = "signal") val signal: Int? = null,
+    @Json(name = "signal_strength") val signalStrength: String? = null,
+    @Json(name = "tx_rate") val txRate: String? = null,
+    @Json(name = "rx_rate") val rxRate: String? = null,
+    @Json(name = "tx_ccq") val txCcq: Int? = null,
+    @Json(name = "rx_ccq") val rxCcq: Int? = null,
+    @Json(name = "ccq") val ccq: Int? = null,
+    @Json(name = "router_name") val routerName: String? = null,
+    @Json(name = "ap_name") val apName: String? = null,
+    @Json(name = "ssid") val ssid: String? = null,
+    @Json(name = "interface") val iface: String? = null,
+    @Json(name = "mac") val mac: String? = null,
+    @Json(name = "ip") val ip: String? = null,
+    @Json(name = "uptime") val uptime: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class WirelessByUserResponse(
+    @Json(name = "stations") val stations: List<WirelessStationDto>? = null,
+    @Json(name = "routers_checked") val routersChecked: Int? = null
+)

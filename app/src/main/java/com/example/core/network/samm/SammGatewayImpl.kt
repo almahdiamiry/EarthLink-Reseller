@@ -13,6 +13,7 @@ import com.example.core.network.SasSubscriberView
 import com.example.core.network.SasVerificationOutcome
 import com.example.core.network.SUBSCRIBER_LOOKUP_WINDOW
 import com.example.core.network.toSasGatewayException
+import kotlinx.coroutines.async
 import retrofit2.Response
 
 /**
@@ -169,17 +170,13 @@ class SammGatewayImpl(
     }
 
     /**
-     * Extends an expiry by an exact number of days.
+     * Extends an expiry by an exact number of days using the official SAMM 6.x
+     * `POST /api/v1/customers/{id}/extend` endpoint (`invoice = "none"`, `payment = "unpaid"`).
      *
-     * POST /customers/{id}/renew accepts no day count - it pushes the expiry forward by the
-     * PLAN's duration (1 month on the real plans), which is not what an operator asking for
-     * "give them 3 days" means. PATCH /customers/{id} with an absolute expiration_date is the
-     * documented way to control the resulting date.
-     *
-     * The base is max(current expiry, now): extending somebody who lapsed five days ago must
-     * bring them forward, not leave them expired.
+     * Falls back cleanly to the legacy `GET /customers/{id}` + `PATCH /customers/{id}` Baghdad
+     * naive-datetime flow if an older SAMM 5.x server answers HTTP 404 or 405.
      */
-override suspend fun extendSubscriberByDays(
+    override suspend fun extendSubscriberByDays(
         username: String,
         days: Int,
         nowMs: Long
@@ -188,16 +185,27 @@ override suspend fun extendSubscriberByDays(
             return SasOperationResult.Rejected(reason = "Extension must be at least 1 day")
         }
         val customerId = requireCustomerId(username)
+        val extendResp = try {
+            apiService.extendCustomer(
+                customerId = customerId,
+                request = CustomerExtendRequest(days = days, invoice = "none", payment = "unpaid")
+            )
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            throw t.toSasGatewayException()
+        }
+        if (extendResp.isSuccessful) {
+            return SasOperationResult.Applied(evidence = extendResp.body()?.expirationDate)
+        }
+        if (extendResp.code() != 404 && extendResp.code() != 405) {
+            throw parseSammError(extendResp)
+        }
+
+        // Legacy SAMM 5.x fallback: PATCH /customers/{id} with naive Asia/Baghdad datetime
         val current = safeApiCall { apiService.getCustomer(customerId) }.body()
         val currentExpiryMillis = current?.expirationDate
             ?.let { com.example.ui.screens.SubscriberDisplayRules.parseInstantMillis(it) }
         val base = maxOf(currentExpiryMillis ?: 0L, nowMs)
-        // SAMM only accepts a NAIVE datetime here. Probed against the live server:
-        //   ACCEPTED  "2026-10-21 19:02", "2026-10-21T19:02:00"
-        //   REJECTED  "...Z", "...+00:00", "...+03:00", and anything with fractional seconds
-        // Despite returning "+03:00" on read, a naive write is interpreted in the server's own
-        // timezone (Asia/Baghdad), so the arithmetic MUST be done on the Baghdad wall clock or the
-        // subscription is silently shortened by the UTC offset.
         val baghdad = java.util.TimeZone.getTimeZone("Asia/Baghdad")
         val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
         fmt.timeZone = baghdad
@@ -205,6 +213,97 @@ override suspend fun extendSubscriberByDays(
 
         safeApiCall { apiService.updateCustomer(customerId, CustomerUpdate(expirationDate = newExpiry)) }
         return SasOperationResult.Applied(evidence = newExpiry)
+    }
+
+    override suspend fun resetSubscriberMac(username: String): SasOperationResult {
+        val customerId = requireCustomerId(username)
+        safeApiCall { apiService.resetCustomerMac(customerId) }
+        return SasOperationResult.Applied()
+    }
+
+    override suspend fun disconnectSubscriberSession(username: String): SasOperationResult {
+        val customerId = requireCustomerId(username)
+        val body = safeApiCall { apiService.disconnectCustomer(customerId) }.body()
+        return if (body?.queued == true) {
+            SasOperationResult.Queued(body.message)
+        } else {
+            SasOperationResult.Applied(body?.message)
+        }
+    }
+
+    override suspend fun reconnectSubscriberSession(username: String): SasOperationResult {
+        val key = username.trim().takeIf { it.isNotEmpty() }
+            ?: throw SasBusinessException(null, "A username is required to reconnect a SAMM session")
+        val body = safeApiCall { apiService.reconnectSession(key) }.body()
+        return if (body?.queued == true) {
+            SasOperationResult.Queued(body.message)
+        } else {
+            SasOperationResult.Applied(body?.message)
+        }
+    }
+
+    override suspend fun getSubscriberTelemetry(
+        username: String
+    ): com.example.core.network.SasSubscriberTelemetry? {
+        val key = username.trim().takeIf { it.isNotEmpty() } ?: return null
+        val customerId = try {
+            findDirectoryRow(key)?.id
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            null
+        } ?: return null
+
+        return kotlinx.coroutines.withTimeoutOrNull(4000L) {
+            kotlinx.coroutines.coroutineScope {
+                val usageDeferred = async {
+                    try {
+                        val resp = apiService.getCustomerUsage(customerId = customerId, sessionsLimit = 5)
+                        if (resp.isSuccessful) resp.body() else null
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
+                        null
+                    }
+                }
+                val wirelessDeferred = async {
+                    try {
+                        val resp = apiService.getWirelessByUser(customerId = customerId)
+                        if (resp.isSuccessful) resp.body() else null
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
+                        null
+                    }
+                }
+                val usage = usageDeferred.await()
+                val wireless = wirelessDeferred.await()
+                if (usage == null && wireless == null) return@coroutineScope null
+
+                val station = wireless?.stations.orEmpty().firstOrNull()
+                val signalDbm = com.example.ui.screens.SubscriberDisplayRules.parseSignalDbm(
+                    station?.signal,
+                    station?.signalStrength
+                )
+                val apName = station?.apName?.takeIf { it.isNotBlank() }
+                    ?: station?.routerName?.takeIf { it.isNotBlank() }
+                    ?: station?.ssid?.takeIf { it.isNotBlank() }
+                    ?: station?.iface?.takeIf { it.isNotBlank() }
+
+                com.example.core.network.SasSubscriberTelemetry(
+                    todayDownBytes = usage?.today?.down,
+                    todayUpBytes = usage?.today?.up,
+                    todaySeconds = usage?.today?.secs,
+                    totalDownBytes = usage?.totals?.down,
+                    totalUpBytes = usage?.totals?.up,
+                    totalSeconds = usage?.totals?.secs,
+                    wirelessSignalDbm = signalDbm,
+                    wirelessSignalLabel = station?.signalStrength?.takeIf { it.isNotBlank() },
+                    wirelessTxRate = station?.txRate?.takeIf { it.isNotBlank() },
+                    wirelessRxRate = station?.rxRate?.takeIf { it.isNotBlank() },
+                    wirelessCcq = station?.ccq ?: station?.txCcq ?: station?.rxCcq,
+                    wirelessApName = apName,
+                    wirelessChecked = wireless != null
+                )
+            }
+        }
     }
 
     override suspend fun getCurrencyLabel(): String? {

@@ -211,4 +211,41 @@ object SubscriberDisplayRules {
             }
         }
     }
+
+    /** Formats a byte counter cleanly using binary units (`B`, `KB`, `MB`, `GB`, `TB`). */
+    fun formatDataBytes(bytes: Long?): String? {
+        if (bytes == null || bytes < 0L) return null
+        val units = arrayOf("B", "KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var unitIdx = 0
+        while (value >= 1024.0 && unitIdx < units.lastIndex) {
+            value /= 1024.0
+            unitIdx++
+        }
+        return if (unitIdx == 0) {
+            "${bytes} B"
+        } else {
+            String.format(Locale.US, if (value >= 100.0) "%.0f %s" else "%.2f %s", value, units[unitIdx])
+        }
+    }
+
+    private val SIGNAL_DBM_REGEX = Regex("""(-?\d{2,3})""")
+
+    /** Extracts a signed dBm integer from either a numeric `signal` field or a string like `"-62 dBm"`. */
+    fun parseSignalDbm(signal: Int?, signalStrength: String?): Int? {
+        if (signal != null) return signal
+        val match = signalStrength?.trim()?.let { SIGNAL_DBM_REGEX.find(it) } ?: return null
+        return match.groupValues[1].toIntOrNull()
+    }
+
+    /** Categorizes wireless signal strength in dBm into `"excellent"`, `"good"`, `"fair"`, or `"poor"`. */
+    fun wirelessSignalTier(dbm: Int?): String? {
+        if (dbm == null) return null
+        return when {
+            dbm >= -60 -> "excellent"
+            dbm >= -70 -> "good"
+            dbm >= -78 -> "fair"
+            else -> "poor"
+        }
+    }
 }

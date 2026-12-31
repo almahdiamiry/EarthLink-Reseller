@@ -125,4 +125,36 @@ interface SammApiService {
     suspend fun getPriceList(
         @Query("branch_id") branchId: Int
     ): Response<SammPriceListResponse>
+
+    @POST("api/v1/customers/{customer_id}/reset-mac")
+    suspend fun resetCustomerMac(
+        @Path("customer_id") customerId: Int
+    ): Response<okhttp3.ResponseBody>
+
+    @POST("api/v1/customers/{customer_id}/disconnect")
+    suspend fun disconnectCustomer(
+        @Path("customer_id") customerId: Int
+    ): Response<CoaQueuedResponse>
+
+    @POST("api/v1/sessions/reconnect")
+    suspend fun reconnectSession(
+        @Query("username") username: String
+    ): Response<CoaQueuedResponse>
+
+    @POST("api/v1/customers/{customer_id}/extend")
+    suspend fun extendCustomer(
+        @Path("customer_id") customerId: Int,
+        @Body request: CustomerExtendRequest
+    ): Response<CustomerExtendResponse>
+
+    @GET("api/v1/customers/{customer_id}/usage")
+    suspend fun getCustomerUsage(
+        @Path("customer_id") customerId: Int,
+        @Query("sessions_limit") sessionsLimit: Int = 5
+    ): Response<CustomerUsageResponse>
+
+    @GET("api/v1/routers/wireless/by-user/{customer_id}")
+    suspend fun getWirelessByUser(
+        @Path("customer_id") customerId: Int
+    ): Response<WirelessByUserResponse>
 }

@@ -317,6 +317,7 @@ fun UserDetailScreenV2(
     val detail by viewModel.selectedUser.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val isActionLoading by viewModel.isActionLoading.collectAsStateWithLifecycle()
+    val subscriberTelemetry by viewModel.subscriberTelemetry.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val success by viewModel.actionSuccess.collectAsStateWithLifecycle()
 
@@ -369,6 +370,8 @@ fun UserDetailScreenV2(
     var showEditProviderDialog by rememberSaveable { mutableStateOf(false) }
     var showStopUserDialog by rememberSaveable { mutableStateOf(false) }
     var showEditCustomIpDialog by rememberSaveable { mutableStateOf(false) }
+    var showResetMacDialog by rememberSaveable { mutableStateOf(false) }
+    var showDisconnectDialog by rememberSaveable { mutableStateOf(false) }
 
     val prefs = remember { viewModel.prefs }
     val currentLang by prefs.languageFlow.collectAsStateWithLifecycle(initialValue = lang)
@@ -3228,7 +3231,303 @@ if (showExtendDialog) {
                                 }
                             }
                         }
+
+                        // SAMM 6.x Live Telemetry (Today/Lifetime Usage + AP Wireless Signal) & Quick Controls
+                        val isSammCard = (matchingAccount?.operationProvider ?: user.originProvider ?: provider ?: viewModel.selectedProvider.value) == com.example.core.model.SasProviders.ALAMIRY
+                        val isLocalOnlyCard = user.userID.startsWith("local_") || (user.userIndex <= 0 && matchingAccount?.ispSubscriberId.isNullOrBlank())
+                        if (isSammCard) {
+                            val telemetry = subscriberTelemetry
+                            if (telemetry != null) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                val todayDown = SubscriberDisplayRules.formatDataBytes(telemetry.todayDownBytes)
+                                val todayUp = SubscriberDisplayRules.formatDataBytes(telemetry.todayUpBytes)
+                                if (todayDown != null || todayUp != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 1.5.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (currentLang == "ar") "استهلاك اليوم" else "Today Usage",
+                                            color = Color(0xFF8E8E93),
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = "↓ ${todayDown ?: "—"}  •  ↑ ${todayUp ?: "—"}",
+                                            color = Color(0xFF4FC3F7),
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+
+                                val totalDown = SubscriberDisplayRules.formatDataBytes(telemetry.totalDownBytes)
+                                val totalUp = SubscriberDisplayRules.formatDataBytes(telemetry.totalUpBytes)
+                                if (totalDown != null || totalUp != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 1.5.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (currentLang == "ar") "الاستهلاك الكلي" else "Total Usage",
+                                            color = Color(0xFF8E8E93),
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = "↓ ${totalDown ?: "—"}  •  ↑ ${totalUp ?: "—"}",
+                                            color = Color.White,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+
+                                val dbm = telemetry.wirelessSignalDbm
+                                if (dbm != null || telemetry.wirelessChecked) {
+                                    val tier = SubscriberDisplayRules.wirelessSignalTier(dbm)
+                                    val signalColor = when (tier) {
+                                        "excellent" -> Color(0xFF30D158)
+                                        "good" -> Color(0xFF4FC3F7)
+                                        "fair" -> Color(0xFFFFD60A)
+                                        "poor" -> Color(0xFFFF453A)
+                                        else -> Color(0xFF8E8E93)
+                                    }
+                                    val tierLabel = when (tier) {
+                                        "excellent" -> if (currentLang == "ar") "ممتاز" else "Excellent"
+                                        "good" -> if (currentLang == "ar") "جيد" else "Good"
+                                        "fair" -> if (currentLang == "ar") "متوسط" else "Fair"
+                                        "poor" -> if (currentLang == "ar") "ضعيف" else "Poor"
+                                        else -> null
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 1.5.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (currentLang == "ar") "إشارة النانو" else "Wireless Signal",
+                                            color = Color(0xFF8E8E93),
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = if (dbm != null) {
+                                                "$dbm dBm" + (if (tierLabel != null) " ($tierLabel)" else "")
+                                            } else {
+                                                if (currentLang == "ar") "غير متوفرة" else "Unavailable"
+                                            },
+                                            color = signalColor,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    val radioMeta = listOfNotNull(
+                                        telemetry.wirelessApName,
+                                        telemetry.wirelessTxRate?.let { "TX $it" },
+                                        telemetry.wirelessRxRate?.let { "RX $it" },
+                                        telemetry.wirelessCcq?.let { "CCQ $it%" }
+                                    ).joinToString(" • ")
+                                    if (radioMeta.isNotBlank()) {
+                                        Text(
+                                            text = radioMeta,
+                                            color = Color(0xFF8E8E93),
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (!isLocalOnlyCard) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showResetMacDialog = true },
+                                        enabled = !isActionLoading,
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFFF9F0A).copy(alpha = 0.55f))
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Icon(
+                                                imageVector = Icons.Default.PhonelinkErase,
+                                                contentDescription = null,
+                                                tint = Color(0xFFFF9F0A),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = if (currentLang == "ar") "تصفير الماك" else "Reset MAC",
+                                                color = Color(0xFFFF9F0A),
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { showDisconnectDialog = true },
+                                        enabled = !isActionLoading,
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFFF453A).copy(alpha = 0.55f))
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Icon(
+                                                imageVector = Icons.Default.LinkOff,
+                                                contentDescription = null,
+                                                tint = Color(0xFFFF453A),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = if (currentLang == "ar") "فصل الجلسة" else "Disconnect",
+                                                color = Color(0xFFFF453A),
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            viewModel.reconnectSammSession(
+                                                userIndex = user.userIndex,
+                                                userId = user.userID,
+                                                explicitProvider = com.example.core.model.SasProviders.ALAMIRY
+                                            )
+                                        },
+                                        enabled = !isActionLoading,
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, Color(0xFF7C4DFF).copy(alpha = 0.65f))
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Icon(
+                                                imageVector = Icons.Default.Speed,
+                                                contentDescription = null,
+                                                tint = Color(0xFF7C4DFF),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = if (currentLang == "ar") "تحديث السرعة" else "Reconnect",
+                                                color = Color(0xFF7C4DFF),
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
+                }
+
+                if (showResetMacDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showResetMacDialog = false },
+                        containerColor = Color(0xFF141922),
+                        titleContentColor = Color.White,
+                        title = {
+                            Text(if (currentLang == "ar") "تأكيد تصفير الماك أدرس" else "Confirm MAC Reset")
+                        },
+                        text = {
+                            Text(
+                                text = if (currentLang == "ar") {
+                                    "سيتم مسح الماك أدرس المرتبط بالمشترك ${user.userID} ليتمكن من الاتصال براوتر جديد."
+                                } else {
+                                    "This clears the MAC address bound to ${user.userID} so a new router can connect."
+                                },
+                                color = Color(0xFFAEAEB2)
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = !isActionLoading,
+                                onClick = {
+                                    showResetMacDialog = false
+                                    viewModel.resetSammMac(
+                                        userIndex = user.userIndex,
+                                        userId = user.userID,
+                                        explicitProvider = com.example.core.model.SasProviders.ALAMIRY
+                                    )
+                                }
+                            ) {
+                                Text(
+                                    if (currentLang == "ar") "تصفير الماك" else "Reset MAC",
+                                    color = Color(0xFFFF9F0A),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showResetMacDialog = false }) {
+                                Text(if (currentLang == "ar") "إلغاء" else "Cancel", color = Color(0xFF8E8E93))
+                            }
+                        }
+                    )
+                }
+
+                if (showDisconnectDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showDisconnectDialog = false },
+                        containerColor = Color(0xFF141922),
+                        titleContentColor = Color.White,
+                        title = {
+                            Text(if (currentLang == "ar") "تأكيد فصل الجلسة" else "Confirm Session Disconnect")
+                        },
+                        text = {
+                            Text(
+                                text = if (currentLang == "ar") {
+                                    "سيتم فصل جميع جلسات الاتصال الحالية للمشترك ${user.userID} عبر CoA."
+                                } else {
+                                    "This sends a CoA disconnect request for all live sessions of ${user.userID}."
+                                },
+                                color = Color(0xFFAEAEB2)
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = !isActionLoading,
+                                onClick = {
+                                    showDisconnectDialog = false
+                                    viewModel.disconnectSammSession(
+                                        userIndex = user.userIndex,
+                                        userId = user.userID,
+                                        explicitProvider = com.example.core.model.SasProviders.ALAMIRY
+                                    )
+                                }
+                            ) {
+                                Text(
+                                    if (currentLang == "ar") "فصل الجلسة" else "Disconnect",
+                                    color = Color(0xFFFF453A),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showDisconnectDialog = false }) {
+                                Text(if (currentLang == "ar") "إلغاء" else "Cancel", color = Color(0xFF8E8E93))
+                            }
+                        }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(30.dp))

@@ -450,7 +450,38 @@ interface SasGateway {
      * Defaults to empty for providers without branch price-list endpoints.
      */
     suspend fun getPlanPriceList(): List<SasPlanPriceListItem> = emptyList()
+
+    /** Clears the MAC address bound to a subscriber login (CoA/AAA binding reset). */
+    suspend fun resetSubscriberMac(username: String): SasOperationResult =
+        SasOperationResult.Unsupported("MAC reset is not supported by this provider")
+
+    /** Disconnects all live sessions for a subscriber (CoA Disconnect-Request). */
+    suspend fun disconnectSubscriberSession(username: String): SasOperationResult =
+        SasOperationResult.Unsupported("Session disconnect is not supported by this provider")
+
+    /** Pushes current plan speed / refreshes live sessions (CoA-Update). */
+    suspend fun reconnectSubscriberSession(username: String): SasOperationResult =
+        SasOperationResult.Unsupported("Session reconnect is not supported by this provider")
+
+    /** Fetches optional live usage counters and AP wireless signal telemetry. */
+    suspend fun getSubscriberTelemetry(username: String): SasSubscriberTelemetry? = null
 }
+
+data class SasSubscriberTelemetry(
+    val todayDownBytes: Long? = null,
+    val todayUpBytes: Long? = null,
+    val todaySeconds: Long? = null,
+    val totalDownBytes: Long? = null,
+    val totalUpBytes: Long? = null,
+    val totalSeconds: Long? = null,
+    val wirelessSignalDbm: Int? = null,
+    val wirelessSignalLabel: String? = null,
+    val wirelessTxRate: String? = null,
+    val wirelessRxRate: String? = null,
+    val wirelessCcq: Int? = null,
+    val wirelessApName: String? = null,
+    val wirelessChecked: Boolean = false
+)
 
 data class SasPlanPriceListItem(
     val planId: Int,

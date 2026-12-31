@@ -87,6 +87,9 @@ class EarthlinkSearchViewModel(
     private val _selectedUser = MutableStateFlow<UserDetail?>(null)
     val selectedUser = _selectedUser.asStateFlow()
 
+    private val _subscriberTelemetry = MutableStateFlow<com.example.core.network.SasSubscriberTelemetry?>(null)
+    val subscriberTelemetry = _subscriberTelemetry.asStateFlow()
+
     private val _packagesByProvider = MutableStateFlow<Map<String, List<AccountPackage>>>(emptyMap())
     val packagesByProvider = _packagesByProvider.asStateFlow()
     private val packageLoadJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
@@ -140,6 +143,7 @@ class EarthlinkSearchViewModel(
         _searchQuery.value = ""
         _usersList.value = emptyList()
         _selectedUser.value = null
+        _subscriberTelemetry.value = null
         _packagesByProvider.value = emptyMap()
         _packages.value = emptyList()
         _isLoading.value = false
@@ -428,6 +432,8 @@ class EarthlinkSearchViewModel(
             (resolvedProvider == null || existing.originProvider == null || existing.originProvider == resolvedProvider) &&
             (externalPartialItem == null || existing.userID.equals(externalPartialItem.userID, ignoreCase = true))
         ) return
+
+        _subscriberTelemetry.value = null
 
         val partialItem = externalPartialItem ?: _usersList.value.find {
             it.userIndex == userIndex && (resolvedProvider == null || it.originProvider == null || it.originProvider == resolvedProvider)
@@ -761,6 +767,19 @@ class EarthlinkSearchViewModel(
                                 } catch (e: Exception) {
                                     if (e is kotlinx.coroutines.CancellationException) throw e
                                     Log.w("EarthlinkSearchVM", "Async session fetch skipped: ${e.message}")
+                                }
+                            }
+                        }
+                        if (targetProvider == com.example.core.model.SasProviders.ALAMIRY) {
+                            launch {
+                                try {
+                                    val telemetry = targetGateway.getSubscriberTelemetry(sub.username)
+                                    if (telemetry != null && activeDetailRequestId.get() == requestId) {
+                                        _subscriberTelemetry.value = telemetry
+                                    }
+                                } catch (e: Exception) {
+                                    if (e is kotlinx.coroutines.CancellationException) throw e
+                                    Log.w("EarthlinkSearchVM", "Async telemetry fetch skipped: ${e.message}")
                                 }
                             }
                         }
@@ -1738,6 +1757,112 @@ class EarthlinkSearchViewModel(
                 } else {
                     "Operation pending verification."
                 }
+            } finally {
+                _isActionLoading.value = false
+                lock.unlock()
+            }
+        }
+    }
+
+    fun resetSammMac(
+        userIndex: Int,
+        userId: String,
+        explicitProvider: String? = null
+    ): kotlinx.coroutines.Job = executeSammQuickAction(
+        actionKey = "RESET_MAC",
+        auditAction = "SAMM_RESET_MAC",
+        userIndex = userIndex,
+        userId = userId,
+        explicitProvider = explicitProvider,
+        successAr = "تم تصفير الماك أدرس للمشترك $userId بنجاح.",
+        successEn = "MAC address reset successfully for $userId.",
+        failPrefixAr = "فشل تصفير الماك",
+        failPrefixEn = "MAC reset failed"
+    ) { gw, username -> gw.resetSubscriberMac(username) }
+
+    fun disconnectSammSession(
+        userIndex: Int,
+        userId: String,
+        explicitProvider: String? = null
+    ): kotlinx.coroutines.Job = executeSammQuickAction(
+        actionKey = "DISCONNECT",
+        auditAction = "SAMM_DISCONNECT_SESSION",
+        userIndex = userIndex,
+        userId = userId,
+        explicitProvider = explicitProvider,
+        successAr = "تم إرسال أمر فصل الجلسة للمشترك $userId.",
+        successEn = "Session disconnect request sent for $userId.",
+        failPrefixAr = "فشل فصل الجلسة",
+        failPrefixEn = "Session disconnect failed"
+    ) { gw, username -> gw.disconnectSubscriberSession(username) }
+
+    fun reconnectSammSession(
+        userIndex: Int,
+        userId: String,
+        explicitProvider: String? = null
+    ): kotlinx.coroutines.Job = executeSammQuickAction(
+        actionKey = "RECONNECT",
+        auditAction = "SAMM_RECONNECT_SESSION",
+        userIndex = userIndex,
+        userId = userId,
+        explicitProvider = explicitProvider,
+        successAr = "تم إرسال أمر تحديث السرعة وإعادة الربط للمشترك $userId.",
+        successEn = "Speed refresh / reconnect request sent for $userId.",
+        failPrefixAr = "فشل تحديث السرعة",
+        failPrefixEn = "Session reconnect failed"
+    ) { gw, username -> gw.reconnectSubscriberSession(username) }
+
+    private fun executeSammQuickAction(
+        actionKey: String,
+        auditAction: String,
+        userIndex: Int,
+        userId: String,
+        explicitProvider: String?,
+        successAr: String,
+        successEn: String,
+        failPrefixAr: String,
+        failPrefixEn: String,
+        call: suspend (com.example.core.network.SasGateway, String) -> com.example.core.network.SasOperationResult
+    ): kotlinx.coroutines.Job {
+        val lock = getAccountLock("${userId}:$actionKey")
+        return viewModelScope.launch(Dispatchers.IO) {
+            if (isSyntheticLocalIspIdentity(userIndex, userId)) {
+                _error.value = "Action unavailable for local-only account."
+                return@launch
+            }
+            if (!lock.tryLock()) {
+                _error.value = "Operation already in progress."
+                return@launch
+            }
+            val targetProvider = explicitProvider
+                ?: _selectedUser.value?.takeIf { it.userID.equals(userId, ignoreCase = true) }?.originProvider
+                ?: com.example.core.model.SasProviders.ALAMIRY
+            try {
+                _isActionLoading.value = true
+                _error.value = null
+                val gw = sasGatewayRouter.getGateway(targetProvider)
+                when (val result = call(gw, userId)) {
+                    is com.example.core.network.SasOperationResult.Applied,
+                    is com.example.core.network.SasOperationResult.Queued -> {
+                        _actionSuccess.value = if (prefs.getLanguage() == "ar") successAr else successEn
+                        audit.logAction(auditAction, "USER", userId, successEn)
+                        loadUserDetail(userIndex, _selectedUser.value?.userID ?: userId, explicitProvider = targetProvider)
+                    }
+                    is com.example.core.network.SasOperationResult.Rejected -> {
+                        _error.value = if (prefs.getLanguage() == "ar") "$failPrefixAr: ${result.reason}" else "$failPrefixEn: ${result.reason}"
+                    }
+                    is com.example.core.network.SasOperationResult.Unsupported -> {
+                        _error.value = if (prefs.getLanguage() == "ar") "$failPrefixAr: غير مدعوم" else "$failPrefixEn: ${result.reason}"
+                    }
+                    is com.example.core.network.SasOperationResult.Inconclusive -> {
+                        _error.value = if (prefs.getLanguage() == "ar") "$failPrefixAr: ${result.reason}" else "$failPrefixEn: ${result.reason}"
+                    }
+                }
+            } catch (e: com.example.core.network.SasGatewayException) {
+                _error.value = if (prefs.getLanguage() == "ar") "$failPrefixAr: ${e.message}" else "$failPrefixEn: ${e.message}"
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _error.value = if (prefs.getLanguage() == "ar") "$failPrefixAr: ${e.message}" else "$failPrefixEn: ${e.message}"
             } finally {
                 _isActionLoading.value = false
                 lock.unlock()

@@ -30,6 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.77.0] (code 79) - 2026-12-31
+
+### Added
+- Added SAMM 6.x subscriber quick actions on `UserDetailScreenV2`: **Reset MAC** (`POST /api/v1/customers/{id}/reset-mac`), **Disconnect Session (CoA)** (`POST /api/v1/customers/{id}/disconnect`), and **Reconnect / Push Speed (CoA)** (`POST /api/v1/sessions/reconnect`), with confirmation dialogs for Reset MAC and Disconnect.
+- Added live **Today & Lifetime Data Usage** (`GET /api/v1/customers/{id}/usage`) and **Wireless / Nano Signal** telemetry (`GET /api/v1/routers/wireless/by-user/{id}`) inside the SAMM subscriber detail card, plus pure byte/dBm formatting helpers in `SubscriberDisplayRules`.
+
+### Changed
+- Upgraded SAMM `extendSubscriberByDays` to use the official `POST /api/v1/customers/{id}/extend` endpoint (`invoice = "none"`, `payment = "unpaid"`), with automatic backward-compatible fallback to `PATCH /api/v1/customers/{id}` on HTTP 404/405 for older SAMM 5.x servers.
+
+---
+
 ## [1.76.1] (code 78) - 2026-12-30
 
 ### Added

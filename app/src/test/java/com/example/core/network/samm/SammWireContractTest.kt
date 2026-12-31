@@ -679,10 +679,7 @@ class SammWireContractTest {
     }
 
     @Test
-    fun extendSubscriberByDays_setsAnAbsoluteExpiryThatIsNdaysPastTheCurrentOne() = runTest {
-        // /renew pushes the expiry forward by the PLAN's duration (1 month) and accepts no day
-        // count. Extending by an exact number of days is done by setting an absolute expiry, which
-        // the API documents as the only way to control it.
+    fun extendSubscriberByDays_usesOfficialSamm6ExtendEndpoint() = runTest {
         val gateway = SammGatewayImpl(apiService)
         mockServer.enqueue(
             MockResponse()
@@ -690,6 +687,42 @@ class SammWireContractTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody("""{"total": 1, "items": [{"id": 326, "username": "admin@sacx"}]}""")
         )
+        mockServer.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"id": 326, "username": "admin@sacx", "plan_id": 5,
+                        "expiration_date": "2026-10-25T03:00:00+03:00", "invoice_ids": []}""".trimIndent()
+                )
+        )
+
+        val result = gateway.extendSubscriberByDays("admin@sacx", 5)
+        assertTrue("Extension must be applied, got $result", result.isApplied)
+        assertEquals("2026-10-25T03:00:00+03:00", (result as com.example.core.network.SasOperationResult.Applied).evidence)
+
+        val recorded = (1..2).map { mockServer.takeRequest() }
+        val extendReq = recorded.last()
+        assertEquals("POST", extendReq.method)
+        assertEquals("/api/v1/customers/326/extend", extendReq.path)
+        val body = extendReq.body.readUtf8()
+        assertTrue("Expected days=5 in body=$body", body.contains("\"days\":5"))
+        assertTrue("Expected invoice=none (free extension) in body=$body", body.contains("\"invoice\":\"none\""))
+        assertTrue("Expected payment=unpaid in body=$body", body.contains("\"payment\":\"unpaid\""))
+    }
+
+    @Test
+    fun extendSubscriberByDays_setsAnAbsoluteExpiryThatIsNdaysPastTheCurrentOne() = runTest {
+        // Legacy SAMM 5.x fallback: when POST /customers/{id}/extend answers 404, fall back
+        // to GET + PATCH /customers/{id} with a naive Asia/Baghdad datetime.
+        val gateway = SammGatewayImpl(apiService)
+        mockServer.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"total": 1, "items": [{"id": 326, "username": "admin@sacx"}]}""")
+        )
+        mockServer.enqueue(MockResponse().setResponseCode(404).setBody("""{"detail":"Not found"}"""))
         mockServer.enqueue(
             MockResponse()
                 .setResponseCode(200)
@@ -718,8 +751,6 @@ class SammWireContractTest {
             "2026-10-25 00:00Z is 03:00 in Baghdad, so +5 days is 2026-10-25 03:00, body=$body",
             body.contains("\"2026-10-25 03:00\"")
         )
-        // Probed live against SAMM: it accepts ONLY a naive datetime. "Z", "+00:00" and "+03:00"
-        // are all rejected with "expiration_date must be ISO 8601 or 'YYYY-MM-DD HH:MM'".
         assertFalse(
             "SAMM rejects any timezone designator, body=$body",
             Regex("""\"expiration_date\":\"[^\"]*(Z|[+-]\d{2}:?\d{2})[^\"]*\"""").containsMatchIn(body)
@@ -735,6 +766,7 @@ class SammWireContractTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody("""{"total": 1, "items": [{"id": 326, "username": "admin@sacx"}]}""")
         )
+        mockServer.enqueue(MockResponse().setResponseCode(404).setBody("""{"detail":"Not found"}"""))
         mockServer.enqueue(
             MockResponse()
                 .setResponseCode(200)
@@ -751,7 +783,6 @@ class SammWireContractTest {
                 .setBody("""{"id": 326, "username": "admin@sacx", "status": "active"}""")
         )
 
-        // 2026-10-10T00:00:00Z. Somebody who lapsed in 2020 lands on 2026-10-11, not 2020-01-02.
         val nowMs = 1_791_590_400_000L
         gateway.extendSubscriberByDays("admin@sacx", 1, nowMs = nowMs)
 
@@ -760,6 +791,84 @@ class SammWireContractTest {
             "A lapsed subscriber must be brought forward to now+1 day in Baghdad, body=$body",
             body.contains("\"2026-10-11 03:00\"")
         )
+    }
+
+    @Test
+    fun resetMacDisconnectReconnectAndTelemetry_matchSamm6WireContract() = runTest {
+        val gateway = SammGatewayImpl(apiService)
+
+        // 1. Reset MAC
+        mockServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"total": 1, "items": [{"id": 326, "username": "user1@sacx"}]}"""))
+        mockServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok": true}"""))
+        assertTrue(gateway.resetSubscriberMac("user1@sacx").isApplied)
+        mockServer.takeRequest()
+        val resetReq = mockServer.takeRequest()
+        assertEquals("POST", resetReq.method)
+        assertEquals("/api/v1/customers/326/reset-mac", resetReq.path)
+
+        // 2. Disconnect Session (CoA queued)
+        mockServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"total": 1, "items": [{"id": 326, "username": "user1@sacx"}]}"""))
+        mockServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"queued": true, "message": "Disconnect queued"}"""))
+        val discRes = gateway.disconnectSubscriberSession("user1@sacx")
+        assertTrue(discRes.isQueued)
+        mockServer.takeRequest()
+        val discReq = mockServer.takeRequest()
+        assertEquals("POST", discReq.method)
+        assertEquals("/api/v1/customers/326/disconnect", discReq.path)
+
+        // 3. Reconnect Session (CoA-Update queued)
+        mockServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"queued": true, "message": "CoA update queued"}"""))
+        val recRes = gateway.reconnectSubscriberSession("user1@sacx")
+        assertTrue(recRes.isQueued)
+        val recReq = mockServer.takeRequest()
+        assertEquals("POST", recReq.method)
+        assertTrue(recReq.path!!.startsWith("/api/v1/sessions/reconnect?username=user1"))
+
+        // 4. Parallel Usage + Wireless Telemetry
+        // Use runBlocking so withTimeoutOrNull(4000L) tracks real wall-clock time against real OkHttp sockets
+        // instead of runTest's virtual TestCoroutineScheduler fast-forwarding past 4000ms immediately.
+        val seenPaths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val p = request.path.orEmpty()
+                seenPaths.add(p)
+                return when {
+                    p.startsWith("/api/v1/customers?search=") ->
+                        MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                            .setBody("""{"total": 1, "items": [{"id": 326, "username": "user1@sacx"}]}""")
+                    p.startsWith("/api/v1/customers/326/usage") ->
+                        MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                            .setBody("""{"customer_id":326,"username":"user1@sacx","today":{"up":1048576,"down":5368709120,"secs":3600},"totals":{"up":2147483648,"down":1099511627776,"secs":86400}}""")
+                    p.startsWith("/api/v1/routers/wireless/by-user/326") ->
+                        MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                            .setBody("""{"stations":[{"signal":-62,"tx_rate":"130Mbps","rx_rate":"117Mbps","ccq":98,"ap_name":"Tower-1"}],"routers_checked":1}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val prevDispatcher = mockServer.dispatcher
+        mockServer.dispatcher = dispatcher
+        try {
+            val tel = kotlinx.coroutines.runBlocking { gateway.getSubscriberTelemetry("user1@sacx") }
+            assertNotNull("Expected non-null telemetry, seenPaths=$seenPaths", tel)
+            assertEquals(5368709120L, tel!!.todayDownBytes)
+            assertEquals(1048576L, tel.todayUpBytes)
+            assertEquals(-62, tel.wirelessSignalDbm)
+            assertEquals("Tower-1", tel.wirelessApName)
+            assertEquals(98, tel.wirelessCcq)
+            assertTrue(tel.wirelessChecked)
+        } finally {
+            mockServer.dispatcher = prevDispatcher
+        }
+
+        // Pure display helpers
+        assertEquals("5.00 GB", com.example.ui.screens.SubscriberDisplayRules.formatDataBytes(5368709120L))
+        assertEquals("1.00 MB", com.example.ui.screens.SubscriberDisplayRules.formatDataBytes(1048576L))
+        assertEquals(-64, com.example.ui.screens.SubscriberDisplayRules.parseSignalDbm(null, "-64 dBm"))
+        assertEquals("excellent", com.example.ui.screens.SubscriberDisplayRules.wirelessSignalTier(-58))
+        assertEquals("good", com.example.ui.screens.SubscriberDisplayRules.wirelessSignalTier(-65))
+        assertEquals("fair", com.example.ui.screens.SubscriberDisplayRules.wirelessSignalTier(-75))
+        assertEquals("poor", com.example.ui.screens.SubscriberDisplayRules.wirelessSignalTier(-84))
     }
 
     @Test
